@@ -1,0 +1,72 @@
+import type { Transaction, TransactionFilters, TransactionInput } from '../types/transaction'
+
+export const suggestedCategories = [
+  'Food & groceries', 'Transport', 'Shopping', 'Bills & utilities',
+  'Health', 'Leisure', 'Salary', 'Freelance', 'Other',
+]
+
+export function todayLocal(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+export function isValidDate(value: string): boolean {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+export function validateInput(input: TransactionInput): TransactionInput {
+  if (input.type !== 'income' && input.type !== 'expense') {
+    throw new Error('Choose income or expense.')
+  }
+  if (!Number.isSafeInteger(input.amount_paise) || input.amount_paise <= 0) {
+    throw new Error('Amount must be a positive, safe integer in paise.')
+  }
+  const description = input.description.trim()
+  const category = input.category.trim()
+  if (!description || description.length > 200) {
+    throw new Error('Enter a description of 1 to 200 characters.')
+  }
+  if (!category || category.length > 50) {
+    throw new Error('Enter a category of 1 to 50 characters.')
+  }
+  if (!isValidDate(input.transaction_date)) {
+    throw new Error('Enter a valid transaction date (years 1000 to 9999).')
+  }
+  return { ...input, description, category }
+}
+
+export function sortTransactions(transactions: Transaction[]): Transaction[] {
+  return [...transactions].sort((a, b) =>
+    b.transaction_date.localeCompare(a.transaction_date)
+    || b.created_at.localeCompare(a.created_at)
+    || b.id.localeCompare(a.id))
+}
+
+export function filterTransactions(transactions: Transaction[], filters: TransactionFilters): Transaction[] {
+  return sortTransactions(transactions.filter((transaction) =>
+    (!filters.month || transaction.transaction_date.startsWith(`${filters.month}-`))
+    && (!filters.category || transaction.category === filters.category)
+    && (!filters.type || transaction.type === filters.type)))
+}
+
+export function calculateSummary(transactions: Transaction[], month: string) {
+  let balance = 0n
+  let income = 0n
+  let expenses = 0n
+  for (const transaction of transactions) {
+    const amount = BigInt(transaction.amount_paise)
+    balance += transaction.type === 'income' ? amount : -amount
+    if (transaction.transaction_date.startsWith(`${month}-`)) {
+      if (transaction.type === 'income') income += amount
+      else expenses += amount
+    }
+  }
+  return { balance, income, expenses }
+}
+
+export function formatDate(value: string): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(`${value}T00:00:00Z`))
+}
