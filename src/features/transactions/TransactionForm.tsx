@@ -16,10 +16,13 @@ export function TransactionForm({ transaction, onSave, onCancel, onBusy }: Props
   const [type, setType] = useState<TransactionType>(transaction?.type ?? 'expense')
   const [amount, setAmount] = useState(transaction ? amountForInput(transaction.amount_paise) : '')
   const [description, setDescription] = useState(transaction?.description ?? '')
-  const [category, setCategory] = useState(transaction?.category ?? '')
+  const [category, setCategory] = useState(transaction?.category || 'Other')
   const [date, setDate] = useState(transaction?.transaction_date ?? todayLocal())
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const categories = transaction?.category && !suggestedCategories.includes(transaction.category)
+    ? [...suggestedCategories, transaction.category]
+    : suggestedCategories
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -64,12 +67,11 @@ export function TransactionForm({ transaction, onSave, onCancel, onBusy }: Props
         <label htmlFor="description">Description</label>
         <input id="description" value={description} maxLength={200} required
           onChange={(event) => setDescription(event.target.value)} placeholder="What was it for?" />
-        <label htmlFor="category">Category</label>
-        <input id="category" list="categories" value={category} maxLength={50} required
-          onChange={(event) => setCategory(event.target.value)} placeholder="Choose or type a category" />
-        <datalist id="categories">
-          {suggestedCategories.map((item) => <option key={item} value={item} />)}
-        </datalist>
+        <label htmlFor="category">Category (optional)</label>
+        <select id="category" value={category}
+          onChange={(event) => setCategory(event.target.value)}>
+          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
         <label htmlFor="date">Transaction date</label>
         <input id="date" type="date" value={date} min="1000-01-01" max="9999-12-31" required
           onChange={(event) => setDate(event.target.value)} />

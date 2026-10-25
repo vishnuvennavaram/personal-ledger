@@ -6,9 +6,11 @@ import { formatMoney } from './lib/money'
 import { errorMessage } from './lib/errors'
 import { TransactionForm } from './features/transactions/TransactionForm'
 import { TransactionHistory } from './features/transactions/TransactionHistory'
+import { LendingWorkspace } from './features/loans/LendingWorkspace'
 import './App.css'
 
 function App() {
+  const [workspace, setWorkspace] = useState<'general' | 'loans'>('general')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [storageError, setStorageError] = useState('')
@@ -101,6 +103,11 @@ function App() {
       </header>
 
       <main>
+        <nav className="workspace-nav" aria-label="Ledger sections">
+          <button aria-pressed={workspace === 'general'} onClick={() => setWorkspace('general')}>General transactions</button>
+          <button aria-pressed={workspace === 'loans'} onClick={() => setWorkspace('loans')}>Lending &amp; Borrowing</button>
+        </nav>
+        {workspace === 'general' && (
         <section className="welcome">
           <div>
             <p className="eyebrow">MAKE ROOM FOR PEACE OF MIND</p>
@@ -111,6 +118,7 @@ function App() {
             <span aria-hidden="true">+</span> Add transaction
           </button>
         </section>
+        )}
 
         <aside className="storage-note">
           <strong>On this device, in this browser.</strong> No login, cloud backup, or sync yet.
@@ -118,6 +126,7 @@ function App() {
           {!online && <span className="offline-label">You appear offline. Saving works while this page stays open; offline reopening is not available yet.</span>}
         </aside>
 
+        {workspace === 'loans' ? <LendingWorkspace /> : <>
         {storageError && <div className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loading</button></div>}
         {notice && <p className="notice" role="status">{notice}</p>}
         {loading ? <p className="loading" role="status">Opening your local ledger...</p> : !storageError && (
@@ -156,8 +165,9 @@ function App() {
             </div>
           </>
         )}
+        </>}
       </main>
-      <footer className="app-footer">A simpler way to keep track. <span>Milestone 1 &middot; Local storage only</span></footer>
+      <footer className="app-footer">A simpler way to keep track. <span>Local-first &middot; No cloud backup yet</span></footer>
 
       <dialog ref={dialog} className="editor-dialog" aria-labelledby="form-title"
         onCancel={(event) => { event.preventDefault(); if (!busy) setEditor(null) }}>

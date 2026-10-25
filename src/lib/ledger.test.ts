@@ -8,11 +8,15 @@ describe('validation and local dates', () => {
       .toMatchObject({ description: 'Groceries', category: 'Food' })
   })
 
+  it.each(['', '   '])('defaults a blank category %j to Other', (category) => {
+    expect(validateInput({ ...exampleInput, category }).category).toBe('Other')
+  })
+
   it.each([
     { amount_paise: 0 }, { amount_paise: -1 }, { amount_paise: 1.1 },
     { amount_paise: Number.MAX_SAFE_INTEGER + 1 }, { amount_paise: NaN },
     { description: ' ' }, { description: 'x'.repeat(201) },
-    { category: '' }, { category: 'x'.repeat(51) }, { transaction_date: '2026-02-30' },
+    { category: 'x'.repeat(51) }, { transaction_date: '2026-02-30' },
   ])('rejects invalid transaction values %o', (overrides) => {
     expect(() => validateInput({ ...exampleInput, ...overrides })).toThrow()
   })

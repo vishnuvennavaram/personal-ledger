@@ -23,12 +23,12 @@ export function validateInput(input: TransactionInput): TransactionInput {
     throw new Error('Amount must be a positive, safe integer in paise.')
   }
   const description = input.description.trim()
-  const category = input.category.trim()
+  const category = input.category.trim() || 'Other'
   if (!description || description.length > 200) {
     throw new Error('Enter a description of 1 to 200 characters.')
   }
-  if (!category || category.length > 50) {
-    throw new Error('Enter a category of 1 to 50 characters.')
+  if (category.length > 50) {
+    throw new Error('Category must be no more than 50 characters.')
   }
   if (!isValidDate(input.transaction_date)) {
     throw new Error('Enter a valid transaction date (years 1000 to 9999).')

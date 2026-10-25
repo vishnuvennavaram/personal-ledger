@@ -16,11 +16,51 @@ async function openForm() {
   await user.click(screen.getByRole('button', { name: 'Add transaction' }))
   await user.type(screen.getByLabelText('Amount (INR)'), '125.50')
   await user.type(screen.getByLabelText('Description'), 'Groceries')
-  await user.type(within(screen.getByRole('dialog', { name: 'New transaction' })).getByLabelText('Category'), 'Food & groceries')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Category (optional)' }), 'Food & groceries')
   return user
 }
 
 describe('ledger interface', () => {
+  it('saves Other when the optional category is left untouched', async () => {
+    render(<App />)
+    await screen.findByText('A fresh start for your finances')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    const category = screen.getByRole('combobox', { name: 'Category (optional)' })
+    expect(category).toHaveValue('Other')
+    expect(category).not.toBeRequired()
+    await user.type(screen.getByLabelText('Amount (INR)'), '10.00')
+    await user.type(screen.getByLabelText('Description'), 'Uncategorized purchase')
+    await user.click(screen.getByRole('button', { name: 'Save transaction' }))
+    await screen.findByText('Transaction saved to this browser.')
+    expect((await ledgerRepository.list())[0].category).toBe('Other')
+  })
+
+  it('switches directly from Salary to another category when editing', async () => {
+    await ledgerRepository.add({ ...exampleInput, category: 'Salary', transaction_date: todayLocal() })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
+    const category = screen.getByRole('combobox', { name: 'Category (optional)' })
+    expect(category).toHaveValue('Salary')
+    await user.selectOptions(category, 'Transport')
+    await user.selectOptions(category, 'Other')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Transaction saved to this browser.')
+    expect((await ledgerRepository.list())[0].category).toBe('Other')
+  })
+
+  it('preserves an existing custom category when editing without changing it', async () => {
+    await ledgerRepository.add({ ...exampleInput, category: 'My custom category', transaction_date: todayLocal() })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
+    expect(screen.getByRole('combobox', { name: 'Category (optional)' })).toHaveValue('My custom category')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Transaction saved to this browser.')
+    expect((await ledgerRepository.list())[0].category).toBe('My custom category')
+  })
+
   it('creates, reloads, edits, and confirms deletion using real IndexedDB', async () => {
     const firstRender = render(<App />)
     const user = await openForm()
