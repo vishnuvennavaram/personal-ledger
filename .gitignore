@@ -14,6 +14,21 @@ dist-ssr
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local financial exports (never publish personal records)
+personal-ledger-backup*.json
+*.csv
+/backups/
+/exports/
+
+# Generated browser automation output
+.playwright-mcp/
+playwright-report/
+test-results/
 
 # Editor directories and files
 .vscode/*

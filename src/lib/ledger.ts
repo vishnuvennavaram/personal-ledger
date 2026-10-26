@@ -16,8 +16,8 @@ export function isValidDate(value: string): boolean {
 }
 
 export function validateInput(input: TransactionInput): TransactionInput {
-  if (input.type !== 'income' && input.type !== 'expense') {
-    throw new Error('Choose income or expense.')
+  if (input.type !== 'income' && input.type !== 'expense' && input.type !== 'investment') {
+    throw new Error('Choose income, expense, or investment.')
   }
   if (!Number.isSafeInteger(input.amount_paise) || input.amount_paise <= 0) {
     throw new Error('Amount must be a positive, safe integer in paise.')
@@ -45,7 +45,8 @@ export function sortTransactions(transactions: Transaction[]): Transaction[] {
 
 export function filterTransactions(transactions: Transaction[], filters: TransactionFilters): Transaction[] {
   return sortTransactions(transactions.filter((transaction) =>
-    (!filters.month || transaction.transaction_date.startsWith(`${filters.month}-`))
+    (!filters.startMonth || transaction.transaction_date.slice(0, 7) >= filters.startMonth)
+    && (!filters.endMonth || transaction.transaction_date.slice(0, 7) <= filters.endMonth)
     && (!filters.category || transaction.category === filters.category)
     && (!filters.type || transaction.type === filters.type)))
 }
@@ -56,10 +57,11 @@ export function calculateSummary(transactions: Transaction[], month: string) {
   let expenses = 0n
   for (const transaction of transactions) {
     const amount = BigInt(transaction.amount_paise)
-    balance += transaction.type === 'income' ? amount : -amount
+    if (transaction.type === 'income') balance += amount
+    else if (transaction.type === 'expense') balance -= amount
     if (transaction.transaction_date.startsWith(`${month}-`)) {
       if (transaction.type === 'income') income += amount
-      else expenses += amount
+      else if (transaction.type === 'expense') expenses += amount
     }
   }
   return { balance, income, expenses }

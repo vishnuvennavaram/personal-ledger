@@ -4,6 +4,7 @@ import type { Transaction, TransactionInput, TransactionType } from '../../types
 import { amountForInput, parseAmount } from '../../lib/money'
 import { suggestedCategories, todayLocal, validateInput } from '../../lib/ledger'
 import { errorMessage } from '../../lib/errors'
+import { AmountInput } from '../../components/AmountInput'
 
 interface Props {
   transaction?: Transaction
@@ -61,7 +62,7 @@ export function TransactionForm({ transaction, onSave, onCancel, onBusy }: Props
         <label htmlFor="amount">Amount (INR)</label>
         <div className="amount-input">
           <span aria-hidden="true">&#8377;</span>
-          <input id="amount" inputMode="decimal" autoFocus value={amount}
+          <AmountInput id="amount" inputMode="decimal" autoFocus value={amount}
             onChange={(event) => setAmount(event.target.value)} placeholder="0.00" autoComplete="off" required />
         </div>
         <label htmlFor="description">Description</label>

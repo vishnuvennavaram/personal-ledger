@@ -28,6 +28,18 @@ describe('loan entry validation', () => {
 })
 
 describe('monthly simple-interest engine', () => {
+  it('retains unpaid interest after a manual principal allocation and reduces future accrual', () => {
+    const loan = exampleLoanInput({ payments: [{
+      ...payment('manual', '2026-02-10', 10000), interest_override_paise: 10000,
+    }] })
+    expect(calculateLoan(loan, '2026-02-10')).toMatchObject({ principal: 4010000n, interest: 40000n })
+    expect(calculateLoan(loan, '2026-03-10')).toMatchObject({ principal: 4010000n, interest: 80100n })
+  })
+  it.each([-100, 1, 1000001])('rejects invalid manual interest %s', (interest_override_paise) => {
+    expect(() => validateLoan(exampleLoanInput({ payments: [{
+      ...payment('manual', '2026-02-10', 10000), interest_override_paise,
+    }] }))).toThrow()
+  })
   it.each([
     ['2026-01-09', 0n, 0n],
     ['2026-01-10', 5000000n, 0n],

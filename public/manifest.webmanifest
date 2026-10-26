@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Personal Ledger",
+  "short_name": "Ledger",
+  "description": "A simple, local-first personal income and expense ledger.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f3",
+  "theme_color": "#174f46",
+  "icons": [
+    {
+      "src": "/ledger-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/ledger-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

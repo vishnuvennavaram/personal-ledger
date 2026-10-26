@@ -1,0 +1,19 @@
+.insurance-title-info { display: flex; align-items: center; gap: 12px; }
+.insurance-workspace .page-heading-content { position: relative; }
+.insurance-workspace .section-heading { flex-wrap: wrap; }
+.insurance-workspace .page-heading { flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.insurance-workspace .insurance-title-info { margin-right: auto; }
+.insurance-workspace .page-heading > .primary { flex-shrink: 0; }
+.insurance-policy { padding: 10px 0; border-bottom: 1px solid #dfe4db; }
+.insurance-policy-row { display: flex; align-items: center; gap: 8px; }
+.insurance-policy-name { min-width: 0; overflow-wrap: anywhere; }
+.insurance-policy-actions { display: flex; margin-left: auto; flex-shrink: 0; }
+.insurance-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 10px; }
+.insurance-icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.insurance-payments { list-style: none; padding: 0; }
+.insurance-payments li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 0; border-top: 1px solid #dfe4db; }
+.insurance-payments small { display: block; color: #637067; margin-top: 4px; }
+.insurance-reminders { margin: 16px 0; }
+.insurance-reminders .section-heading { flex-wrap: wrap; gap: 12px; }
+.insurance-reminder-list { padding-left: 20px; }
+.insurance-reminder-list li { padding: 6px 0; overflow-wrap: anywhere; }

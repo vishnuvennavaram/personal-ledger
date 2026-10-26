@@ -21,6 +21,46 @@ async function openForm() {
 }
 
 describe('ledger interface', () => {
+  it('orders the sections as requested and labels the ledger Transactions', async () => {
+    render(<App />)
+    const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
+    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Monthly Outlook', 'SIP', 'CC', 'Chits', 'Loans', 'P2P', 'Insurance', 'Transactions',
+    ])
+  })
+
+  it('keeps an accessible icon-only reload beside every main heading', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const pages = [
+      ['Transactions', 'Reload ledger'],
+      ['Monthly Outlook', 'Reload outlook'],
+      ['P2P', 'Reload loans'],
+      ['Credit Cards', 'Reload cards'],
+      ['SIP', 'Reload SIP'],
+      ['Chits', 'Reload chits'],
+      ['Insurance', 'Reload insurance'],
+      ['Loans', 'Reload home loan'],
+    ]
+    for (const [page, label] of pages) {
+      await user.click(screen.getByRole('button', { name: page }))
+      const reload = screen.getByRole('button', { name: label })
+      expect(reload).toHaveAttribute('title', label)
+      expect(reload.textContent).toBe('')
+      expect(reload.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+      expect(reload.parentElement).toHaveClass('page-heading')
+      expect(within(reload.parentElement!).getByRole('heading')).toBeInTheDocument()
+      if (page === 'Insurance') {
+        expect(screen.getAllByRole('region', { name: 'Reminders' })).toHaveLength(1)
+      } else {
+        expect(screen.queryByRole('region', { name: 'Reminders' })).not.toBeInTheDocument()
+      }
+      await waitFor(() => expect(reload).toBeEnabled())
+      await user.click(reload)
+      await waitFor(() => expect(reload).toBeEnabled())
+    }
+  })
+
   it('saves Other when the optional category is left untouched', async () => {
     render(<App />)
     await screen.findByText('A fresh start for your finances')
@@ -71,12 +111,12 @@ describe('ledger interface', () => {
 
     render(<App />)
     await screen.findByRole('button', { name: 'Edit Groceries' })
-    expect(screen.getAllByText('-\u20b9125.50')).toHaveLength(2)
+    expect(screen.getByText('-\u20b9125.50')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Edit Groceries' }))
     await user.clear(screen.getByLabelText('Amount (INR)'))
     await user.type(screen.getByLabelText('Amount (INR)'), '100.01')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(screen.getAllByText('-\u20b9100.01')).toHaveLength(2))
+    await waitFor(() => expect(screen.getByText('-\u20b9100.01')).toBeInTheDocument())
     expect((await ledgerRepository.list())[0].amount_paise).toBe(10001)
 
     await user.click(screen.getByRole('button', { name: 'Delete Groceries' }))
@@ -129,29 +169,107 @@ describe('ledger interface', () => {
     expect(await ledgerRepository.list()).toHaveLength(1)
   })
 
-  it('filters history without changing summary totals', async () => {
+  it('shows transaction records and filters without an overview or summary totals', async () => {
     await ledgerRepository.add({ ...exampleInput, transaction_date: todayLocal() })
     await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary', amount_paise: 1000000, transaction_date: todayLocal() })
     render(<App />)
     await screen.findByRole('button', { name: 'Edit Salary' })
-    const summary = screen.getByRole('region', { name: 'Ledger totals' })
-    expect(summary).toHaveTextContent('\u20b99,874.50')
+    expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Ledger totals' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Summary month')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toBeEnabled()
+    expect(screen.queryByRole('combobox', { name: 'Filter by type' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Filter transactions' }))
     await userEvent.selectOptions(screen.getByLabelText('Filter by type'), 'expense')
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
-    expect(summary).toHaveTextContent('\u20b99,874.50')
+    expect(screen.getByRole('button', { name: 'Edit Groceries' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
     expect(screen.getByRole('button', { name: 'Edit Salary' })).toBeInTheDocument()
   })
 
-  it('continues saving when offline while explaining offline reopening limits', async () => {
+  it('opens optional inclusive month-range filters from the icon and preserves them when collapsed', async () => {
+    await ledgerRepository.add({ ...exampleInput, description: 'August', transaction_date: '2026-08-31' })
+    await ledgerRepository.add({ ...exampleInput, description: 'September', transaction_date: '2026-09-01' })
+    await ledgerRepository.add({ ...exampleInput, description: 'October', transaction_date: '2026-10-31' })
+    render(<App />)
+    await screen.findByRole('button', { name: 'Edit August' })
+    const toggle = screen.getByRole('button', { name: 'Filter transactions' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('textbox', { name: 'Start month (optional)' })).not.toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.change(screen.getByLabelText('Start month (optional)'), { target: { value: '2026-09' } })
+    expect(screen.queryByRole('button', { name: 'Edit August' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit October' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('End month (optional)'), { target: { value: '2026-09' } })
+    expect(screen.getByRole('button', { name: 'Edit September' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit October' })).not.toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(screen.queryByRole('combobox', { name: 'Filter by category' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit September' })).toBeInTheDocument()
+    await userEvent.click(toggle)
+    fireEvent.change(screen.getByLabelText('Start month (optional)'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: 'Edit August' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Start month (optional)'), { target: { value: '2026-10' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('End month must be on or after start month')
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit August' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit October' })).toBeInTheDocument()
+  })
+
+  it('continues saving when offline and explains PWA reopening behavior', async () => {
     render(<App />)
     const user = await openForm()
     const onlineGetter = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     fireEvent(window, new Event('offline'))
-    expect(screen.getByText(/You appear offline/)).toBeInTheDocument()
+    expect(screen.getByText(/This page and its saved records remain available/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save transaction' }))
     await screen.findByText('Transaction saved to this browser.')
     expect(await ledgerRepository.list()).toHaveLength(1)
     onlineGetter.mockRestore()
+  })
+
+  it('resets transaction filters on refresh without deleting records and protects open drafts', async () => {
+    await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary' })
+    await ledgerRepository.add(exampleInput)
+    render(<App />)
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: 'Edit Groceries' })
+    await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
+    await user.selectOptions(screen.getByLabelText('Filter by type'), 'expense')
+    expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Reload ledger' }))
+    await screen.findByRole('button', { name: 'Edit Salary' })
+    expect(screen.getByRole('button', { name: 'Filter transactions' })).toHaveAttribute('aria-expanded', 'false')
+    await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
+    expect(screen.getByLabelText('Filter by type')).toHaveValue('')
+    expect(await ledgerRepository.list()).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    await user.type(screen.getByLabelText('Description'), 'Unsaved draft')
+    expect(screen.getByRole('button', { name: 'Reload ledger' })).toBeDisabled()
+    expect(screen.getByLabelText('Description')).toHaveValue('Unsaved draft')
+  })
+
+  it('restores P2P filters and loan-type selection to their initial views on refresh', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'P2P' }))
+    await screen.findByLabelText('Filter loan direction')
+    await user.selectOptions(screen.getByLabelText('Filter loan direction'), 'borrowed')
+    fireEvent.change(screen.getByLabelText('Calculate loans as of'), { target: { value: '2025-01-01' } })
+    await user.click(screen.getByRole('button', { name: 'Projections' }))
+    await user.click(screen.getByRole('button', { name: 'Reload loans' }))
+    await screen.findByLabelText('Filter loan direction')
+    expect(screen.getByLabelText('Filter loan direction')).toHaveValue('')
+    expect(screen.getByLabelText('Calculate loans as of')).toHaveValue(todayLocal())
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
+    await user.click(screen.getByRole('button', { name: /^Personal loan$/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload personal loan' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Reload personal loan' }))
+    expect(screen.getByRole('button', { name: /^Home loan$/ })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload home loan' })).toBeEnabled())
   })
 })

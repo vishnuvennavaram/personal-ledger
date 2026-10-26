@@ -46,12 +46,14 @@ describe('totals, sorting, and filters', () => {
     exampleTransaction({ id: 'expense', amount_paise: 25050, transaction_date: '2026-10-31' }),
     exampleTransaction({ id: 'previous', amount_paise: 10000, transaction_date: '2026-09-30' }),
     exampleTransaction({ id: 'next', type: 'income', amount_paise: 50000, transaction_date: '2026-11-01' }),
+    exampleTransaction({ id: 'sip', type: 'investment', amount_paise: 100000, transaction_date: '2026-10-15' }),
   ]
 
   it('calculates all-record balance separately from monthly income and expenses', () => {
     expect(calculateSummary(transactions, '2026-10')).toEqual({ balance: 1014950n, income: 1000000n, expenses: 25050n })
     expect(calculateSummary([], '2026-10')).toEqual({ balance: 0n, income: 0n, expenses: 0n })
     expect(calculateSummary(transactions, '2025-01')).toEqual({ balance: 1014950n, income: 0n, expenses: 0n })
+    expect(filterTransactions(transactions, { startMonth: '2026-10', endMonth: '2026-10', type: 'investment', category: '' }).map((item) => item.id)).toEqual(['sip'])
   })
 
   it('does not lose precision when aggregate totals exceed the safe integer limit', () => {
@@ -67,14 +69,14 @@ describe('totals, sorting, and filters', () => {
   })
 
   it('combines month, type, and category filters without mutating records', () => {
-    const filtered = filterTransactions(transactions, { month: '2026-10', type: 'expense', category: 'Food & groceries' })
+    const filtered = filterTransactions(transactions, { startMonth: '2026-10', endMonth: '2026-10', type: 'expense', category: 'Food & groceries' })
     expect(filtered.map((item) => item.id)).toEqual(['expense'])
     expect(transactions[0].id).toBe('salary')
-    expect(filterTransactions(transactions, { month: '', type: '', category: '' })).toHaveLength(4)
+    expect(filterTransactions(transactions, { startMonth: '', endMonth: '', type: '', category: '' })).toHaveLength(5)
   })
 
   it('sorts by transaction date, then creation timestamp, without mutating the source', () => {
-    expect(sortTransactions(transactions).map((item) => item.id)).toEqual(['next', 'expense', 'salary', 'previous'])
+    expect(sortTransactions(transactions).map((item) => item.id)).toEqual(['next', 'expense', 'sip', 'salary', 'previous'])
     const sameDay = [
       exampleTransaction({ id: 'older', created_at: '2026-10-25T01:00:00Z' }),
       exampleTransaction({ id: 'newer', created_at: '2026-10-25T12:00:00Z' }),

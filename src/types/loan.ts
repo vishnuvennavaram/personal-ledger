@@ -2,6 +2,7 @@ export interface LoanPayment {
   id: string
   date: string
   amount_paise: number
+  interest_override_paise?: number
 }
 
 export interface LoanCommitment {

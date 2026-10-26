@@ -1,0 +1,16 @@
+.home-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+.editor-dialog .home-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
+.home-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
+.home-workspace .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-chart { width: 100%; overflow-x: auto; }
+.home-chart svg { display: block; width: 100%; min-width: 320px; }
+.home-chart line { stroke: #dce4de; }
+.home-chart path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.home-chart text { fill: #69766d; font-size: 12px; }
+.home-chart .home-today { stroke: #9b503d; stroke-dasharray: 4 4; }
+.home-workspace details > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+@media (max-width: 600px) {
+  .home-workspace .welcome { flex-wrap: wrap; }
+  .home-workspace .equity-section-heading { align-items: flex-start; flex-wrap: wrap; }
+  .home-workspace .equity-history-row { align-items: flex-start; flex-wrap: wrap; }
+}

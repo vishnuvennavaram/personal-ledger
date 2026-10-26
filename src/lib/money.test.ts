@@ -1,5 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { amountForInput, formatMoney, parseAmount } from './money'
+import { amountForInput, formatCompactMoney, formatCompactRupees, formatLoanMoney, formatMoney, parseAmount } from './money'
+
+describe('whole-rupee loan display', () => {
+  it.each([
+    [0n, '\u20b90'], [5000000n, '\u20b950,000'], [123456700n, '\u20b912,34,567'],
+  ])('formats %s paise without decimals', (amount, expected) => {
+    expect(formatLoanMoney(amount)).toBe(expected)
+  })
+  it('preserves paise display in regular expenses', () => {
+    expect(formatMoney(12345n)).toBe('\u20b9123.45')
+  })
+})
+
+describe('compact graph amounts', () => {
+  it.each([
+    [0n, '0'], [5000000n, '50k'], [20000000n, '2L'],
+    [12500000n, '1.25L'], [1000000000n, '1Cr'],
+    [-5000000n, '-50k'], [12345n, '123.45'],
+  ])('formats %s paise as %s', (amount, expected) => {
+    expect(formatCompactMoney(amount)).toBe(expected)
+  })
+
+  describe('compact rounded rupee amounts', () => {
+    it.each([
+      [12345n, '₹123'], [99999n, '₹1,000'], [5000000n, '₹50K'],
+      [12500000n, '₹1.3L'], [20000000n, '₹2L'], [12345678900n, '₹12.3Cr'],
+      [-5000000n, '-₹50K'],
+    ])('formats %s paise as %s', (amount, expected) => {
+      expect(formatCompactRupees(amount)).toBe(expected)
+    })
+  })
+})
 
 describe('money input', () => {
   it.each([

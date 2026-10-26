@@ -1,0 +1,23 @@
+.chit-summary { margin-bottom: 20px; }
+.chit-summary strong, .chit-payout-month strong { color: var(--accent); }
+.chit-summary strong { background: var(--accent-soft); padding: 4px 8px; border-radius: 6px; }
+.chit-payout-month { margin-top: 16px; }
+.chit-payout-month h3 { font-size: .95rem; font-weight: 400; line-height: 1.7; overflow-wrap: anywhere; }
+.chit-title-info { display: flex; align-items: center; gap: 12px; }
+.chit-workspace .page-heading-content { position: relative; }
+.editor-dialog .chit-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
+.chit-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
+.chit-workspace .section-heading { flex-wrap: wrap; }
+.chit-input-table { min-width: 400px; }
+.chit-input-table td { padding: 8px 4px; }
+.chit-input-table input { min-width: 0; width: 100%; }
+.chit-input-table th:first-child { width: 40px; }
+.chit-input-table td:nth-child(2) { width: 45%; }
+.chit-list-item { margin-bottom: 12px; }
+.chit-item-line { display: flex; align-items: center; gap: 8px; }
+.chit-item-line h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 1rem; }
+.chit-gross-payout { flex-shrink: 0; white-space: nowrap; font-size: .9rem; color: var(--accent); }
+.chit-item-actions { display: flex; margin-left: auto; flex-shrink: 0; }
+.chit-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 10px; }
+.chit-icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.chit-completed { margin: 2px 0 0; font-size: .75rem; color: #637067; }

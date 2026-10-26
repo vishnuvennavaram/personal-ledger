@@ -1,0 +1,173 @@
+import { deleteDB, openDB } from 'idb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createChitRepository, createLedgerRepository } from './db'
+import { chitInput } from '../test/chitFixtures'
+import { exampleInput, exampleTransaction } from '../test/fixtures'
+import { calculateSummary } from './ledger'
+
+const name = 'chit-storage-test'
+const repository = createChitRepository(name)
+const ledger = createLedgerRepository(name)
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+  await deleteDB(name)
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  await deleteDB(name)
+})
+
+describe('chit persistence and investment lifecycle', () => {
+  it('posts only due months on the first, supports multiple schedules and remains idempotent', async () => {
+    const saved = await repository.save(chitInput({
+      overrides: [{ month: '2026-09', amount_paise: 999999 }],
+      payouts: [{ id: 'p', date: '2026-09-10', amount_paise: 5000000 }],
+    }))
+    await repository.save(chitInput({ name: 'Future chit', start_month: '2026-11' }))
+    const records = await ledger.list()
+    expect(records).toHaveLength(3)
+    expect(records.map((entry) => entry.transaction_date).sort()).toEqual(['2026-08-01', '2026-09-01', '2026-10-01'])
+    expect(records.every((entry) => entry.type === 'investment' && entry.chit_id === saved.id)).toBe(true)
+    expect(records.some((entry) => entry.type === 'income')).toBe(false)
+    expect(calculateSummary(records, '2026-10')).toEqual({ balance: 0n, income: 0n, expenses: 0n })
+    expect(await ledger.list()).toEqual(records)
+    expect((await repository.list()).find((entry) => entry.id === saved.id)).toEqual(saved)
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
+    expect(await ledger.list()).toHaveLength(5)
+    await expect(repository.save(saved, saved)).rejects.toThrow('changed in another tab')
+  })
+
+  it('reconciles corrected monthly amounts and protects investments from ledger changes', async () => {
+    const saved = await repository.save(chitInput())
+    const corrected = await repository.save({
+      ...saved, overrides: [{ month: '2026-08', amount_paise: 0 }, { month: '2026-09', amount_paise: 100001 }],
+    }, saved)
+    const records = await ledger.list()
+    expect(records).toHaveLength(2)
+    expect(records.find((entry) => entry.transaction_date === '2026-09-01')?.amount_paise).toBe(100001)
+    await expect(ledger.remove(records[0])).rejects.toThrow('Chits')
+    await expect(ledger.update(records[0], exampleInput)).rejects.toThrow('Chits')
+    await expect(repository.save(corrected, saved)).rejects.toThrow('changed in another tab')
+  })
+
+  it('closes only after completion, deletes just this chit and its history, and posts exactly one total payout income', async () => {
+    const unrelated = await ledger.add(exampleInput)
+    const saved = await repository.save(chitInput({
+      end_month: '2026-09', payouts: [{ id: 'early', date: '2026-08-15', amount_paise: 5000000 }],
+    }))
+    const other = await repository.save(chitInput({ name: 'Other chit' }))
+    await expect(repository.close(other, 6000000, '2026-10-25')).rejects.toThrow('end date')
+    const income = await repository.close(saved, 6000000, '2026-10-25')
+    expect(income).toMatchObject({ type: 'income', category: 'Chit payout', amount_paise: 6000000, transaction_date: '2026-10-25' })
+    expect(income.chit_id).toBeUndefined()
+    expect((await repository.list()).map((entry) => entry.id)).toEqual([other.id])
+    const records = await ledger.list()
+    expect(records.some((entry) => entry.chit_id === saved.id)).toBe(false)
+    expect(records).toContainEqual(unrelated)
+    expect(records.filter((entry) => entry.type === 'income')).toEqual([income])
+    expect(records.filter((entry) => entry.chit_id === other.id)).toHaveLength(3)
+    await expect(repository.close(saved, 6000000, '2026-10-25')).rejects.toThrow('changed in another tab')
+    expect(await ledger.list()).toEqual(records)
+  })
+
+  it('rejects competing revisions without losing the winning update', async () => {
+    const saved = await repository.save(chitInput())
+    const results = await Promise.allSettled([
+      repository.save({ ...saved, name: 'First' }, saved),
+      repository.save({ ...saved, name: 'Second' }, saved),
+    ])
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1)
+  })
+
+  it('closes with net income after charges and no separate consumed expense', async () => {
+    const saved = await repository.save(chitInput({ end_month: '2026-09' }))
+    await expect(repository.close(saved, 5000000, '2026-10-25', 5000000)).rejects.toThrow('less than')
+    expect(await repository.list()).toEqual([saved])
+    const income = await repository.close(saved, 5000000, '2026-10-25', 200001)
+    expect(income.amount_paise).toBe(4799999)
+    expect(income.description).toContain('charges ₹2,000.01')
+    expect(await ledger.list()).toEqual([income])
+    expect(calculateSummary([income], '2026-10')).toEqual({ balance: 4799999n, income: 4799999n, expenses: 0n })
+  })
+
+  it('permits early closure only with approval, preserves other chits, and stops future postings', async () => {
+    const saved = await repository.save(chitInput())
+    const other = await repository.save(chitInput({ name: 'Other' }))
+    await expect(repository.close(saved, 5000000, '2026-10-25')).rejects.toThrow('early-closure approval')
+    expect(await repository.list()).toHaveLength(2)
+    const income = await repository.close(saved, 5000000, '2026-10-25', 100000, true)
+    expect(income.amount_paise).toBe(4900000)
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
+    const records = await ledger.list()
+    expect(records.some((entry) => entry.chit_id === saved.id)).toBe(false)
+    expect(records.filter((entry) => entry.chit_id === other.id)).toHaveLength(4)
+    expect((await repository.list()).map((chit) => chit.id)).toEqual([other.id])
+  })
+
+  it('rolls back creation and correction when investment writes fail', async () => {
+    const put = IDBObjectStore.prototype.put
+    const fail = () => vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+    ) {
+      const request = put.call(this, value, key)
+      if (this.name === 'transactions') this.transaction.abort()
+      return request
+    })
+    const createSpy = fail()
+    await expect(repository.save(chitInput())).rejects.toThrow()
+    createSpy.mockRestore()
+    expect(await repository.list()).toEqual([])
+    expect(await ledger.list()).toEqual([])
+    const saved = await repository.save(chitInput())
+    const before = await ledger.list()
+    const updateSpy = fail()
+    await expect(repository.save({ ...saved, monthly_amount_paise: 2000000 }, saved)).rejects.toThrow()
+    updateSpy.mockRestore()
+    expect(await repository.list()).toEqual([saved])
+    expect(await ledger.list()).toEqual(before)
+  })
+
+  it('rolls back deletion of chit and investments if final income cannot be written', async () => {
+    const saved = await repository.save(chitInput({ end_month: '2026-09' }))
+    const before = await ledger.list()
+    const add = IDBObjectStore.prototype.add
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+    ) {
+      const request = add.call(this, value, key)
+      if (this.name === 'transactions') this.transaction.abort()
+      return request
+    })
+    await expect(repository.close(saved, 5000000, '2026-10-25')).rejects.toThrow()
+    spy.mockRestore()
+    expect(await repository.list()).toEqual([saved])
+    expect(await ledger.list()).toEqual(before)
+  })
+
+  it('surfaces missing linked investments rather than silently changing corrupted history', async () => {
+    await repository.save(chitInput())
+    const records = await ledger.list()
+    const db = await openDB(name)
+    await db.delete('transactions', records[0].id)
+    db.close()
+    await expect(repository.list()).rejects.toThrow('missing or invalid')
+  })
+
+  it('upgrades v10 to v11 without altering existing financial records', async () => {
+    const old = await openDB(name, 10, { upgrade(database) {
+      database.createObjectStore('transactions', { keyPath: 'id' }).createIndex('transaction_date', 'transaction_date')
+      database.createObjectStore('homeLoans', { keyPath: 'id' })
+    } })
+    const record = exampleTransaction()
+    await old.add('transactions', record)
+    old.close()
+    expect(await repository.list()).toEqual([])
+    expect(await ledger.list()).toEqual([record])
+    const db = await openDB(name)
+    expect(db.version).toBe(12)
+    expect(db.objectStoreNames.contains('chits')).toBe(true)
+    db.close()
+  })
+})

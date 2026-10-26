@@ -1,31 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Transaction, TransactionFilters, TransactionInput } from './types/transaction'
-import { ledgerRepository } from './lib/db'
-import { calculateSummary, filterTransactions, todayLocal } from './lib/ledger'
-import { formatMoney } from './lib/money'
+import { equitySipRepository, ledgerRepository } from './lib/db'
+import { filterTransactions } from './lib/ledger'
 import { errorMessage } from './lib/errors'
 import { TransactionForm } from './features/transactions/TransactionForm'
 import { TransactionHistory } from './features/transactions/TransactionHistory'
 import { LendingWorkspace } from './features/loans/LendingWorkspace'
+import { CardWorkspace } from './features/cards/CardWorkspace'
+import { EquitySipWorkspace } from './features/equity/EquitySipWorkspace'
+import { MonthlyOutlook } from './features/equity/MonthlyOutlook'
+import { HomeLoanWorkspace } from './features/homeLoan/HomeLoanWorkspace'
+import { ChitWorkspace } from './features/chits/ChitWorkspace'
+import { InsuranceWorkspace } from './features/insurance/InsuranceWorkspace'
+import { InfoDisclosure } from './components/InfoDisclosure'
+import { ReloadButton } from './components/ReloadButton'
+import { BackupRestore } from './components/BackupRestore'
+import { useOutsideDismiss } from './lib/useOutsideDismiss'
 import './App.css'
 
 function App() {
-  const [workspace, setWorkspace] = useState<'general' | 'loans'>('general')
+  const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance'>('general')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [storageError, setStorageError] = useState('')
   const [notice, setNotice] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
-  const [filters, setFilters] = useState<TransactionFilters>({ month: todayLocal().slice(0, 7), category: '', type: '' })
-  const [summaryMonth, setSummaryMonth] = useState(todayLocal().slice(0, 7))
+  const [filters, setFilters] = useState<TransactionFilters>({ startMonth: '', endMonth: '', category: '', type: '' })
   const [editor, setEditor] = useState<Transaction | 'new' | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const deleteDialog = useRef<HTMLDialogElement>(null)
+  useOutsideDismiss(dialog, () => setEditor(null), busy)
+  useOutsideDismiss(deleteDialog, () => setPendingDelete(null), busy)
 
-  const load = useCallback(() => ledgerRepository.list()
+  const load = useCallback(() => equitySipRepository.list().then(() => ledgerRepository.list())
     .then(setTransactions, (reason: unknown) => {
       setStorageError(`Could not load your ledger. ${errorMessage(reason)} Your saved data has not been cleared.`)
     })
@@ -37,6 +47,12 @@ function App() {
     setLoading(true)
     setStorageError('')
     void load()
+  }
+
+  function refreshLedger() {
+    setFilters({ startMonth: '', endMonth: '', category: '', type: '' })
+    setNotice('')
+    reload()
   }
 
   useEffect(() => {
@@ -88,7 +104,6 @@ function App() {
     }
   }
 
-  const summary = calculateSummary(transactions, summaryMonth)
   const categories = [...new Set(transactions.map((item) => item.category))].sort()
   const disabled = busy || loading || !!storageError
 
@@ -99,20 +114,34 @@ function App() {
           <img src="/ledger.svg" width="42" height="42" alt="" />
           <span>Personal Ledger<small>A little clarity, every day.</small></span>
         </a>
-        <span className="local-badge"><span aria-hidden="true" />Local-only ledger</span>
+        <div className="header-storage">
+          <span className="local-badge"><span aria-hidden="true" />Local-only ledger</span>
+          <InfoDisclosure className="storage-info">
+            <summary>On this device, in this browser</summary>
+            <p>No login, cloud backup, or sync. Download a full backup regularly and keep it separate from this device.
+              Avoid private browsing and do not clear site data. Anyone with access to this browser profile can view these records.</p>
+          </InfoDisclosure>
+        </div>
       </header>
 
       <main>
         <nav className="workspace-nav" aria-label="Ledger sections">
-          <button aria-pressed={workspace === 'general'} onClick={() => setWorkspace('general')}>General transactions</button>
-          <button aria-pressed={workspace === 'loans'} onClick={() => setWorkspace('loans')}>Lending &amp; Borrowing</button>
+          <button aria-pressed={workspace === 'outlook'} onClick={() => setWorkspace('outlook')}>Monthly Outlook</button>
+          <button aria-pressed={workspace === 'equity'} onClick={() => setWorkspace('equity')}>SIP</button>
+          <button aria-label="Credit Cards" title="Credit Cards" aria-pressed={workspace === 'cards'} onClick={() => setWorkspace('cards')}>CC</button>
+          <button aria-pressed={workspace === 'chits'} onClick={() => setWorkspace('chits')}>Chits</button>
+          <button aria-pressed={workspace === 'home'} onClick={() => setWorkspace('home')}>Loans</button>
+          <button aria-pressed={workspace === 'loans'} onClick={() => setWorkspace('loans')}>P2P</button>
+          <button aria-pressed={workspace === 'insurance'} onClick={() => setWorkspace('insurance')}>Insurance</button>
+          <button aria-pressed={workspace === 'general'} onClick={() => setWorkspace('general')}>Transactions</button>
         </nav>
+        <BackupRestore onRestored={() => window.location.reload()} />
         {workspace === 'general' && (
         <section className="welcome">
-          <div>
-            <p className="eyebrow">MAKE ROOM FOR PEACE OF MIND</p>
-            <h1>Your money, made simple.</h1>
-            <p>A clear picture of what comes in and what goes out.</p>
+          <div className="page-heading-content">
+            <div className="page-heading"><h1>Transactions</h1>
+              <ReloadButton label="Reload ledger" disabled={loading || busy || editor !== null || !!pendingDelete} onClick={refreshLedger} />
+            </div>
           </div>
           <button className="primary add-button" disabled={disabled} onClick={() => { setNotice(''); setEditor('new') }}>
             <span aria-hidden="true">+</span> Add transaction
@@ -120,54 +149,27 @@ function App() {
         </section>
         )}
 
-        <aside className="storage-note">
-          <strong>On this device, in this browser.</strong> No login, cloud backup, or sync yet.
-          Avoid private browsing and do not clear site data. Use test records until backup is available.
-          {!online && <span className="offline-label">You appear offline. Saving works while this page stays open; offline reopening is not available yet.</span>}
-        </aside>
+        {!online && <aside className="storage-note offline-label">You appear offline. This page and its saved records remain available. Offline reopening works after the app has loaded online at least once.</aside>}
 
-        {workspace === 'loans' ? <LendingWorkspace /> : <>
+        {workspace === 'loans' ? <LendingWorkspace onTransactionsChanged={() => void load()} /> : workspace === 'cards' ? <CardWorkspace onChanged={reload} />
+          : workspace === 'equity' ? <EquitySipWorkspace onTransactionsChanged={() => void load()} />
+            : workspace === 'home' ? <HomeLoanWorkspace onTransactionsChanged={load} />
+              : workspace === 'chits' ? <ChitWorkspace onTransactionsChanged={load} />
+              : workspace === 'insurance' ? <InsuranceWorkspace onTransactionsChanged={load} />
+              : workspace === 'outlook' ? <MonthlyOutlook /> : <>
         {storageError && <div className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loading</button></div>}
         {notice && <p className="notice" role="status">{notice}</p>}
         {loading ? <p className="loading" role="status">Opening your local ledger...</p> : !storageError && (
           <>
-            <div className="overview-heading">
-              <h2>Overview</h2>
-              <label className="summary-month">Summary month
-                <input aria-label="Summary month" type="month" min="1000-01" max="9999-12" value={summaryMonth}
-                  onChange={(event) => { if (event.target.value) setSummaryMonth(event.target.value) }} />
-              </label>
-            </div>
-            <section className="summary-grid" aria-label="Ledger totals">
-              <article className="summary-card balance">
-                <p>Current balance</p><strong>{formatMoney(summary.balance)}</strong>
-                <span>All recorded income minus expenses</span>
-              </article>
-              <article className="summary-card">
-                <p><span className="summary-symbol income" aria-hidden="true">+</span> Monthly income</p>
-                <strong className="income">{formatMoney(summary.income)}</strong>
-                <span>For the selected summary month</span>
-              </article>
-              <article className="summary-card">
-                <p><span className="summary-symbol expense" aria-hidden="true">-</span> Monthly expenses</p>
-                <strong>{formatMoney(summary.expenses)}</strong>
-                <span>For the selected summary month</span>
-              </article>
-            </section>
             <TransactionHistory transactions={filterTransactions(transactions, filters)} totalCount={transactions.length}
               filters={filters} categories={categories} disabled={disabled} onFilter={setFilters}
               onEdit={(transaction) => { setNotice(''); setEditor(transaction) }}
               onDelete={(transaction) => { setDeleteError(''); setPendingDelete(transaction) }}
               onAdd={() => setEditor('new')} />
-            <div className="ledger-footer">
-              <p>History filters do not change the overview totals.</p>
-              <button className="text-button" disabled={busy || editor !== null || !!pendingDelete} onClick={reload}>Reload ledger</button>
-            </div>
           </>
         )}
         </>}
       </main>
-      <footer className="app-footer">A simpler way to keep track. <span>Local-first &middot; No cloud backup yet</span></footer>
 
       <dialog ref={dialog} className="editor-dialog" aria-labelledby="form-title"
         onCancel={(event) => { event.preventDefault(); if (!busy) setEditor(null) }}>

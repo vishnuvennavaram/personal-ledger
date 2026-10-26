@@ -41,7 +41,14 @@ export function validateLoan(input: LoanInput, today = todayLocal()): LoanInput 
     }
   }
   if (input.payments.some((payment) => payment.date > today)) {
-    throw new Error('Actual payments cannot be future-dated. Add a repayment commitment instead.')
+    throw new Error('Actual payments cannot be future-dated. Choose today or an earlier payment date.')
+  }
+  for (const payment of input.payments) {
+    const interest = payment.interest_override_paise
+    if (interest !== undefined && (!Number.isSafeInteger(interest) || interest < 0
+      || interest % 100 !== 0 || interest > payment.amount_paise)) {
+      throw new Error('Manual interest must be whole rupees from zero to the total payment.')
+    }
   }
   const validated = { ...input, name, platform }
   calculateLoan(validated, today)
@@ -52,7 +59,7 @@ function utc(value: string): number {
   return Date.parse(`${value}T00:00:00Z`)
 }
 
-function anniversary(start: string, offset: number): string {
+export function loanAnniversary(start: string, offset: number): string {
   const date = new Date(utc(start))
   const day = date.getUTCDate()
   date.setUTCDate(1)
@@ -63,6 +70,13 @@ function anniversary(start: string, offset: number): string {
   date.setUTCDate(Math.min(day, end.getUTCDate()))
   if (date.getUTCFullYear() > 9999) return '9999-12-32'
   return date.toISOString().slice(0, 10)
+}
+
+export function completedLoanMonths(start: string, end: string): number {
+  let months = (Number(end.slice(0, 4)) - Number(start.slice(0, 4))) * 12
+    + Number(end.slice(5, 7)) - Number(start.slice(5, 7))
+  if (loanAnniversary(start, months) > end) months -= 1
+  return Math.max(0, months)
 }
 
 export interface PaymentAllocation {
@@ -84,7 +98,7 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
   let postedRupees = 0n
   let month = 0
   let start = loan.start_date
-  let end = anniversary(loan.start_date, 1)
+  let end = loanAnniversary(loan.start_date, 1)
   let previous = loan.start_date
   const allocations: PaymentAllocation[] = []
   // Principal is in paise, rate in basis points, and a month has 30 units.
@@ -106,7 +120,7 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
       accrueTo(end)
       month += 1
       start = end
-      end = anniversary(loan.start_date, month + 1)
+      end = loanAnniversary(loan.start_date, month + 1)
       previous = start
       rawInterest = 0n
       postedRupees = 0n
@@ -122,8 +136,13 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
       if (amount > principal + interest) {
         throw new Error(`Payment on ${payment.date} exceeds the closing amount. Check this payment and any later repayments.`)
       }
-      const toInterest = amount < interest ? amount : interest
+      const toInterest = payment.interest_override_paise !== undefined
+        ? BigInt(payment.interest_override_paise)
+        : amount < interest ? amount : interest
       const toPrincipal = amount - toInterest
+      if (toInterest > interest || toInterest < 0n || toPrincipal > principal || toPrincipal < 0n) {
+        throw new Error(`Payment on ${payment.date}: the adjusted split exceeds accrued interest or outstanding principal.`)
+      }
       interest -= toInterest
       principal -= toPrincipal
       interestPaid += toInterest

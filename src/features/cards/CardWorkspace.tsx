@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { CardPayment, CreditCard } from '../../types/card'
+import { cardRepository } from '../../lib/db'
+import { errorMessage } from '../../lib/errors'
+import { todayLocal } from '../../lib/ledger'
+import { amountForInput, formatMoney, groupAmount, parseAmount } from '../../lib/money'
+import { AmountInput } from '../../components/AmountInput'
+import { ReloadButton } from '../../components/ReloadButton'
+import { LoanDialog } from '../loans/LoanForms'
+import { cardMonthlyAverage, cardMonthLabel, cardMonthOffset } from '../../lib/cards'
+import { CardPaymentPicker } from './CardPaymentPicker'
+
+export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
+  const [data, setData] = useState<{ cards: CreditCard[]; payments: CardPayment[] }>({ cards: [], payments: [] })
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [editor, setEditor] = useState<'card' | 'payment' | null>(null)
+  const [original, setOriginal] = useState<CardPayment>()
+  const [correcting, setCorrecting] = useState(false)
+  const [removing, setRemoving] = useState<CardPayment | null>(null)
+  const [name, setName] = useState('')
+  const [cardId, setCardId] = useState('')
+  const month = todayLocal().slice(0, 7)
+  const [paymentMonth, setPaymentMonth] = useState(month)
+  const [visibleMonths, setVisibleMonths] = useState(6)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [amount, setAmount] = useState('')
+  useEffect(() => {
+    let active = true
+    void cardRepository.list({ from: cardMonthOffset(month, -11), to: month }).then(
+      (records) => { if (active) setData(records) },
+      (reason: unknown) => { if (active) setLoadError(`Could not load cards. ${errorMessage(reason)}`) },
+    ).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [month])
+  async function reload(reset = false) {
+    if (reset) {
+      setVisibleMonths(6)
+      setHistoryError('')
+      setNotice('')
+      setError('')
+    }
+    setLoading(true)
+    setLoadError('')
+    try { setData(await cardRepository.list({ from: cardMonthOffset(month, 1 - (reset ? 12 : Math.max(12, visibleMonths))), to: month })) }
+    catch (reason) { setLoadError(`Could not load cards. ${errorMessage(reason)}`) }
+    finally { setLoading(false) }
+  }
+  function openPayment(payment?: CardPayment) {
+    setOriginal(payment)
+    setCardId(payment?.cardId ?? data.cards[0]?.id ?? '')
+    setPaymentMonth(payment?.month ?? month)
+    setAmount(payment ? amountForInput(payment.amount_paise) : '')
+    setError('')
+    setNotice('')
+    setEditor('payment')
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      if (editor === 'card') {
+        const card = await cardRepository.addCard(name)
+        setData((current) => ({ ...current, cards: [...current.cards, card] }))
+        setNotice('Card saved to this browser.')
+      } else {
+        const date = original?.month === paymentMonth ? original.date : `${paymentMonth}-01`
+        const payment = await cardRepository.savePayment({ cardId, month: paymentMonth, date, amount_paise: parseAmount(amount) }, original)
+        setData((current) => ({ ...current, payments: [...current.payments.filter((item) => item.id !== payment.id), payment] }))
+        onChanged()
+        setNotice('Payment saved and linked transaction entry updated.')
+      }
+      setEditor(null)
+    } catch (reason) { setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`) }
+    finally { setBusy(false) }
+  }
+  async function remove() {
+    if (!removing || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await cardRepository.removePayment(removing)
+      setData((current) => ({ ...current, payments: current.payments.filter((item) => item.id !== removing.id) }))
+      setRemoving(null)
+      onChanged()
+      setNotice('Payment and linked expense removed.')
+    } catch (reason) { setError(`Not removed. ${errorMessage(reason)}`) }
+    finally { setBusy(false) }
+  }
+  async function loadOlder() {
+    setHistoryBusy(true)
+    setHistoryError('')
+    try {
+      const next = visibleMonths + 6
+      const records = await cardRepository.list({
+        from: cardMonthOffset(month, 1 - next), to: cardMonthOffset(month, -visibleMonths),
+      })
+      setData((current) => ({
+        cards: current.cards,
+        payments: [...current.payments.filter((payment) => !records.payments.some((item) => item.id === payment.id)), ...records.payments],
+      }))
+      setVisibleMonths(next)
+    } catch (reason) { setHistoryError(`Could not load older records. ${errorMessage(reason)}`) }
+    finally { setHistoryBusy(false) }
+  }
+  const firstMonth = cardMonthOffset(month, 1 - visibleMonths)
+  const months = [...new Set(data.payments.filter((payment) => payment.month >= firstMonth && payment.month <= month)
+    .map((payment) => payment.month))].sort().reverse()
+  const average = cardMonthlyAverage(data.payments, month)
+  return <section aria-labelledby="cards-title" className="cards-workspace">
+    <div className="welcome page-heading">
+      <h1 id="cards-title">Credit Cards</h1>
+      <ReloadButton label="Reload cards" disabled={loading || busy || editor !== null || correcting || !!removing}
+        onClick={() => void reload(true)} />
+    </div>
+    {notice && <p className="notice" role="status">{notice}</p>}
+      <div className="card-payment-toolbar">
+        <section className="card-average-info" aria-label="Credit card summary">
+          <span>Avg monthly CC exp: {average.months ? <strong>Rs: {groupAmount(String((average.average + 50n) / 100n))}</strong> : 'No data yet'}</span>
+        </section>
+        <div className="card-payment-actions">
+          <button className="secondary card-add-button" disabled={loading || !!loadError} onClick={() => { setName(''); setError(''); setEditor('card') }}>Add card</button>
+          <button className="primary" disabled={loading || !!loadError || !data.cards.length} onClick={() => openPayment()}>Record Payments</button>
+        </div>
+      </div>
+    {loading ? <p role="status">Opening cards...</p> : loadError ? <p className="error" role="alert">{loadError}</p> : <>
+      <section className="card">
+        <div className="section-heading">
+          <h2>Monthly card payments</h2>
+          <button className="secondary" disabled={!data.cards.length} onClick={() => setCorrecting(true)}>Edit payment</button>
+        </div>
+        <p className="loan-muted">Full payments only, one per card per statement month. New expenses use the first day of that month.
+          Do not also record the same card purchases separately, or spending will be counted twice.</p>
+        <p className="loan-muted">{cardMonthLabel(firstMonth)} to {cardMonthLabel(month)}</p>
+        {!data.cards.length && <p>No cards yet. Add a card nickname to get started.</p>}
+        {!months.length ? <p>No payments recorded yet.</p> : <div className="loan-table-scroll" role="region" aria-label="Card payments by month" tabIndex={0}>
+          <table className="loan-table">
+            <thead><tr><th scope="col">Month</th>{data.cards.map((card) => <th scope="col" key={card.id}>{card.name}</th>)}<th scope="col">Total</th></tr></thead>
+            <tbody>{months.map((period) => {
+              const payments = data.payments.filter((payment) => payment.month === period)
+              return <tr key={period}><th scope="row">{cardMonthLabel(period)}</th>
+                {data.cards.map((card) => {
+                  const payment = payments.find((item) => item.cardId === card.id)
+                  return <td key={card.id}>{payment ? formatMoney(payment.amount_paise) : '—'}</td>
+                })}
+                <td><strong>{formatMoney(payments.reduce((sum, payment) => sum + BigInt(payment.amount_paise), 0n))}</strong></td>
+              </tr>
+            })}</tbody>
+          </table>
+        </div>}
+        {historyError && <p className="error" role="alert">{historyError}</p>}
+        <button className="text-button" disabled={historyBusy} onClick={() => void loadOlder()}>
+          {historyBusy ? 'Loading older records...' : 'Load older months'}
+        </button>
+      </section>
+    </>}
+    {correcting && <CardPaymentPicker cards={data.cards} onCancel={() => setCorrecting(false)}
+      onEdit={(payment) => { setCorrecting(false); openPayment(payment) }}
+      onDelete={(payment) => { setCorrecting(false); setError(''); setRemoving(payment) }} />}
+    {editor && <LoanDialog title={editor === 'card' ? 'Add card' : original ? 'Edit card payment' : 'Record card payment'} busy={busy} onCancel={() => setEditor(null)}>
+      <form onSubmit={submit} noValidate><fieldset disabled={busy}>
+        {editor === 'card' ? <>
+          <label htmlFor="card-name">Card nickname</label>
+          <input id="card-name" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+          <p className="form-note">Use a nickname, not a full card number, PIN, or security code.</p>
+        </> : <>
+          <label htmlFor="payment-card">Card</label>
+          <select id="payment-card" value={cardId} onChange={(event) => setCardId(event.target.value)}>
+            {data.cards.map((card) => <option key={card.id} value={card.id}>{card.name}</option>)}
+          </select>
+          <label htmlFor="card-month">Statement month</label>
+          <input id="card-month" type="month" min="1000-01" max={todayLocal().slice(0, 7)} value={paymentMonth} onChange={(event) => setPaymentMonth(event.target.value)} />
+          <label htmlFor="card-amount">Full amount paid (INR)</label>
+          <AmountInput id="card-amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          <p className="form-note">New expenses use the first day of the statement month.
+            Existing expense dates are preserved unless the month changes. Manage this linked expense here.</p>
+        </>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="primary full-width" type="submit">{busy ? 'Saving...' : editor === 'card' ? 'Save card' : 'Save payment'}</button>
+      </fieldset></form>
+    </LoanDialog>}
+    {removing && <LoanDialog title="Delete card payment?" busy={busy} onCancel={() => setRemoving(null)}>
+      <p>Permanently delete this payment and its linked transaction entry? There is no undo.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="delete-button" disabled={busy} onClick={() => void remove()}>Confirm delete</button>
+    </LoanDialog>}
+  </section>
+}
