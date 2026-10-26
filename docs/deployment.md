@@ -4,9 +4,10 @@
 
 The private repository is connected to Pages at
 <https://personal-ledger-883.pages.dev>. The production login is live. Admin
-and sync changes are local and have not been deployed. Do not upload exports,
-secrets or real ledger data. A private repository does not make the deployed
-site or JavaScript private.
+and sync changes have been pushed to `main`; verify the latest Pages build
+before treating them as live. Do not upload exports, secrets or real ledger
+data. A private repository does not make the deployed site or JavaScript
+private.
 
 ## Build settings
 

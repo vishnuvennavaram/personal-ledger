@@ -16,12 +16,12 @@ Updated: 27 October 2026.
 | Area | Status |
 | --- | --- |
 | Hosting and login | Cloudflare Pages login build is live; approved login and uninvited denial were confirmed. |
-| Admin UI | Invitation approval/revocation is implemented locally; deployment is deferred. |
-| Sync | Cloud-first setup and manual sync are implemented locally. No automatic uploads. |
-| Server deletion | Owner-only deletion is implemented locally; migration 009 is not applied remotely. |
+| Admin UI | Invitation approval/revocation is pushed; production deployment is being verified. |
+| Sync | Cloud-first setup and manual sync are pushed; no automatic uploads. |
+| Server deletion | Migration 009 is applied; RPC/policy verified, hosted deletion flow still needs a disposable-account test. |
 | Data safety | Browser data remains local unless the owner explicitly syncs it. |
 
-Migrations 001-008 are applied remotely. Hosted smoke tests used synthetic
+Migrations 001-009 are applied remotely. Hosted smoke tests used synthetic
 records and one small PDF fixture; that object and synthetic tombstone/receipts
 remain. No real financial records were uploaded. Hosted end-to-end sync,
 cross-account isolation and two-device recovery are not verified.
@@ -42,12 +42,13 @@ cross-account isolation and two-device recovery are not verified.
 
 ## Next steps
 
-1. Apply migration 009 only after review and explicit approval; test owner-only
-   server deletion with synthetic records/files.
+1. Test owner-only server deletion with a dedicated account and disposable
+   records/files; do not test against real financial data.
 2. Complete authenticated hosted sync, cross-account isolation, concurrent
    client, failure/retry and two-device recovery tests using dummy data only.
 3. Test PWA install, offline shell, update and CSV/PDF export on physical devices.
-4. Deploy admin/sync changes only after review and deployment approval.
+4. Verify the Pages production deployment and smoke-test admin/sync UI with
+   dummy data; no hosted sync or deletion workflow test has been run.
 5. Define safe cleanup/retention for setup receipts, write receipts and orphaned
    attachment objects; investigate pagination for larger ledgers.
 
@@ -57,8 +58,8 @@ cross-account isolation and two-device recovery are not verified.
 - Lint and production build pass; build reports the existing large-bundle warning.
 - Full suite: 537 passed; 5 unrelated UI assertion failures remain in Cards,
   Equity SIP, Monthly Outflow and Insurance.
-- No remote migration, upload, commit or deployment was performed for the
-  recent cloud-first changes.
+- Migration 009 is applied. Cloud-first changes were pushed in `f07c2d9`;
+  production deployment still needs verification. No ledger data was uploaded.
 
 See [README](./README.md), [authentication](./docs/authentication.md),
 [cloud storage](./docs/cloud-storage.md), [deployment](./docs/deployment.md),
