@@ -18,7 +18,7 @@ Updated: 27 October 2026.
 | Hosting and login | Cloudflare Pages login build is live; approved login and uninvited denial were confirmed. |
 | Admin UI | Invitation approval/revocation is pushed; production deployment is being verified. |
 | Sync | Cloud-first setup and manual sync are pushed; no automatic uploads. |
-| Data deletion | Migration 009 is applied and RPC/policy verified. Server deletion still needs a disposable-account test; local **Erase** is implemented in Access. |
+| Data deletion | Migration 009 is applied and RPC/policy verified. Local **Erase** is live in Access; server deletion still needs a disposable-account test. |
 | Data safety | Browser data remains local unless the owner explicitly syncs it. |
 
 Migrations 001-009 are applied remotely. Hosted smoke tests used synthetic
@@ -62,7 +62,8 @@ cross-account isolation and two-device recovery are not verified.
 - Full suite: 537 passed; 5 unrelated UI assertion failures remain in Cards,
   Equity SIP, Monthly Outflow and Insurance.
 - Migration 009 is applied. Cloud-first changes were pushed in `f07c2d9`;
-  production deployment still needs verification. No ledger data was uploaded.
+  production deployment was verified. Local **Erase** was pushed in `4c9e37e`
+  and confirmed in the production bundle. No ledger data was uploaded.
 
 See [README](./README.md), [authentication](./docs/authentication.md),
 [cloud storage](./docs/cloud-storage.md), [deployment](./docs/deployment.md),
