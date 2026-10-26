@@ -3,8 +3,9 @@
 ## Status
 
 Migrations 001-009 are applied to the hosted project. The owner-deletion RPC and
-Storage policy are present and their grants were verified. Admin and sync UI
-changes are pushed but have not been deployed or tested end-to-end.
+Storage policy are present and their grants were verified. Cloud-first sync and
+local Erase are live. Automatic first sync and Auto sync are implemented locally
+but not deployed or tested against the hosted service yet.
 
 Hosted smoke tests used synthetic records and a 124-byte PDF fixture. The
 synthetic record is tombstoned; its write receipts and the PDF object remain.
@@ -46,17 +47,19 @@ additions, edits, attachment changes and deletions, in queue order. Unqueued
 device-only records are not uploaded and remain on the device, including across
 later cloud snapshot downloads. Backups are optional.
 
-The review downloads and validates cloud records/files. Confirmation freezes
-the operation ID, reviewed cloud snapshot, desired changes and local checkpoint.
-Edits remain locked until setup succeeds or the server confirms safe
-cancellation. Retry the exact operation after a failure; do not clear its ID or
-discard the pending queue.
+After login, the first cloud-first setup runs automatically. It downloads and
+validates the cloud snapshot, applies queued local additions/edits/deletions,
+and keeps unqueued device-only records on this browser. It freezes an operation
+ID and local checkpoint, and locks editing until complete. If it fails after
+staging, retry the same operation; never discard its ID or pending queue.
 
-Setup starts paused. **Resume manual sync** only enables the local control;
-**Sync now / Retry** sends queued changes and downloads the cloud snapshot.
-There are no automatic, focus or reconnect uploads. An exact server receipt is
+A successful first sync turns on Auto sync. The top **Auto sync** control can
+turn it off; when off, pending work remains for **Sync now / Retry**. When on,
+saved queue changes sync after a short delay, on app reopen/refocus, and after
+reconnect.
+Automatic runs wait while an edit dialog is open. An exact server receipt is
 required before a queue item is acknowledged. Network, validation, account or
-local-storage errors retain pending work.
+local-storage errors retain pending work and are shown in the app.
 
 After sync, cloud records replace local copies. Marked device-only records are
 preserved unless cloud now has that key. A local save during download cancels
@@ -91,6 +94,12 @@ dedicated test account with disposable records before relying on it.
 pending saves and sync setup. It does not contact the server, affect cloud data
 or sign-in, or remove downloaded exports. It is blocked while sync is running
 or first-sync setup is unresolved. The user must type `ERASE`.
+
+Explicit **Sign out** warns and then erases this account's browser-local ledger,
+attachments, pending saves and sync setup before signing out. It does not
+delete cloud data or downloaded exports; open form changes are also discarded.
+Canceling the warning keeps the user signed in and preserves local data. Sign
+out is unavailable during sync or an unresolved first-sync setup.
 
 ## Verification before rollout
 

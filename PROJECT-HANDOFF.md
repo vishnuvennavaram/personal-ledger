@@ -6,7 +6,7 @@ Updated: 27 October 2026.
 
 - Local-first ledger for invited users; keep each account's cloud data private.
 - Use Cloudflare Pages, Supabase Auth/PostgreSQL and private Storage.
-- Preserve offline writes and retry-safe manual sync.
+- Preserve offline writes and retry-safe opt-in automatic sync.
 - Do not publish the repository, incur costs, provision services or upload
   existing ledger data without explicit approval.
 - WhatsApp entry is deferred until sync safety and recovery are verified.
@@ -17,9 +17,9 @@ Updated: 27 October 2026.
 | --- | --- |
 | Hosting and login | Cloudflare Pages login build is live; approved login and uninvited denial were confirmed. |
 | Admin UI | Invitation approval/revocation is pushed; production deployment is being verified. |
-| Sync | Cloud-first setup and manual sync are pushed; no automatic uploads. |
+| Sync | Automatic cloud-first setup and Auto sync are implemented locally; the feature is not deployed yet. Users can turn Auto sync off. |
 | Data deletion | Migration 009 is applied and RPC/policy verified. Local **Erase** is live in Access; server deletion still needs a disposable-account test. |
-| Data safety | Browser data remains local unless the owner explicitly syncs it. |
+| Data safety | First login retains cloud data, applies queued local changes, and enables Auto sync. Explicit sign-out warns before erasing local data. |
 
 Migrations 001-009 are applied remotely. Hosted smoke tests used synthetic
 records and one small PDF fixture; that object and synthetic tombstone/receipts
@@ -38,8 +38,13 @@ cross-account isolation and two-device recovery are not verified.
 - First sync freezes its payload and operation ID, checks the reviewed cloud
   snapshot, and locks edits. On failure, retry the same operation; cancel only
   when the server confirms it never committed.
-- Setup starts paused. The user resumes and starts sync manually. Never discard
-  pending operations without a validated server acknowledgment.
+- After login, first sync retains the cloud baseline, applies queued local
+  changes, and keeps unqueued device-only data local. Auto sync turns on after
+  setup; edit dialogs defer automatic runs. Users can turn Auto sync off.
+- Explicit sign-out warns before erasing this account's local records,
+  attachments, queue and sync state. Cloud data and exports remain. Sign-out is
+  blocked during sync or unresolved setup. Never discard pending operations
+  without a validated server acknowledgment.
 - IndexedDB is v15. Older app versions cannot open it; preserve browser data and
   close old tabs during upgrades.
 
@@ -57,13 +62,15 @@ cross-account isolation and two-device recovery are not verified.
 
 ## Recent validation
 
-- Focused sync/database tests: 48 passed.
+- Focused sync, automatic setup, logout and UI tests: 56 passed.
 - Lint and production build pass; build reports the existing large-bundle warning.
-- Full suite: 537 passed; 5 unrelated UI assertion failures remain in Cards,
-  Equity SIP, Monthly Outflow and Insurance.
+- Full suite: 546 passed; the same 5 unrelated UI assertion failures remain in
+  Cards, Equity SIP, Monthly Outflow and Insurance.
 - Migration 009 is applied. Cloud-first changes were pushed in `f07c2d9`;
   production deployment was verified. Local **Erase** was pushed in `4c9e37e`
-  and confirmed in the production bundle. No ledger data was uploaded.
+  and confirmed in the production bundle. Automatic first sync, Auto sync and
+  sign-out erasure are implemented locally but not deployed. No ledger data
+  was uploaded during this work.
 
 See [README](./README.md), [authentication](./docs/authentication.md),
 [cloud storage](./docs/cloud-storage.md), [deployment](./docs/deployment.md),

@@ -68,11 +68,13 @@ configuration or failed membership checks must keep the ledger locked.
   Sign-out locks the UI but retains saved local records.
 - A fresh page load needs online account/invitation verification. An already
   open verified ledger can continue local work offline.
-- Manual sync is off until the user reviews and confirms cloud-first setup.
-  Queued changes overlay cloud data; unqueued device-only records stay local.
-  No background or reconnect-triggered uploads occur.
-- CSV/PDF exports are unencrypted reports, not restorable backups. Sync-review
-  JSON downloads are also sensitive and unencrypted.
+- After login, first sync automatically keeps cloud data, applies queued local
+  changes, and leaves unqueued device-only records on this browser. Auto sync
+  turns on after setup; the top control can turn it off.
+- **Sign out** warns before erasing this account's local records, attachments,
+  pending saves and sync setup. Cloud data and downloaded exports remain. Cancel
+  the warning to stay signed in and keep local data.
+- CSV/PDF exports are unencrypted reports, not restorable backups.
 - Owner deletion removes server records, receipts and attachments only. It
   does not erase local data, Auth identity or downloaded exports. The hosted
   flow has not been tested.

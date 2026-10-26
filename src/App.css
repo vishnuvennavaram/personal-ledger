@@ -42,6 +42,9 @@
 .sync-quick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 10px; }
 .sync-quick-button { min-height: 44px; }
 .sync-quick-button:disabled { opacity: .72; }
+.sync-quick-note, .sync-quick-error { font-size: .78rem; }
+.sync-quick-note { color: #637067; }
+.sync-quick-error { color: #9f2d20; }
 .offline-label { display: block; margin-top: 5px; font-weight: 600; }
 .overview-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 12px; }
 .summary-month { display: flex; align-items: center; gap: 10px; font-size: .76rem; color: #657167; }

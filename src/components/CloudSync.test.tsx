@@ -8,11 +8,11 @@ import { CloudSync } from './CloudSync'
 
 const mocks = vi.hoisted(() => ({
   state: { enabled: false, paused: true } as SyncControl,
-  get: vi.fn(), status: vi.fn(), pause: vi.fn(), review: vi.fn(), initialize: vi.fn(),
+  get: vi.fn(), status: vi.fn(), pause: vi.fn(), setAutomatic: vi.fn(), review: vi.fn(), initialize: vi.fn(),
   retrySetup: vi.fn(), run: vi.fn(), cancelSetup: vi.fn(), transport: vi.fn(), lock: vi.fn(),
 }))
 vi.mock('../lib/db', () => ({
-  createSyncControlRepository: () => ({ get: mocks.get, pause: mocks.pause }),
+  createSyncControlRepository: () => ({ get: mocks.get, pause: mocks.pause, setAutomatic: mocks.setAutomatic }),
   syncSetupRepository: { status: mocks.status }, exportSyncBackup: vi.fn(),
 }))
 vi.mock('../lib/syncController', () => ({
@@ -37,36 +37,50 @@ const review = {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   setLedgerDatabaseName(userDatabaseName(account.id))
   mocks.state = { enabled: false, paused: true }
   mocks.get.mockImplementation(async () => mocks.state)
   mocks.status.mockResolvedValue({ financialRecords: 0, attachments: 0, attachmentBytes: 0, pendingOperations: 3 })
   mocks.pause.mockImplementation(async (paused: boolean) => { mocks.state = { ...mocks.state, paused } })
+  mocks.setAutomatic.mockImplementation(async (autoSync: boolean) => {
+    mocks.state = { ...mocks.state, autoSync, ...(autoSync ? { paused: false } : {}) }
+    return mocks.state
+  })
   mocks.review.mockResolvedValue(review)
   mocks.lock.mockImplementation(async (_id: string, action: () => Promise<unknown>) => action())
-  mocks.initialize.mockImplementation(async () => { mocks.state = { enabled: true, paused: true } })
-  mocks.retrySetup.mockImplementation(async () => { mocks.state = { enabled: true, paused: true } })
+  mocks.initialize.mockImplementation(async (_review: unknown, autoSync = false) => {
+    mocks.state = { enabled: true, paused: !autoSync, autoSync }
+  })
+  mocks.retrySetup.mockImplementation(async (autoSync = false) => {
+    mocks.state = { enabled: true, paused: !autoSync, autoSync }
+  })
   mocks.run.mockResolvedValue({ uploaded: 3 })
   vi.spyOn(window, 'confirm').mockReturnValue(true)
 })
 
 describe('explicit cloud sync controls', () => {
-  it('never contacts auth/cloud or uploads on mount, focus or online', async () => {
+  it('does not sync automatically after first setup when Auto sync is turned off', async () => {
+    mocks.state = { enabled: true, paused: false, autoSync: false }
     render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
     await screen.findByText(/3 pending saves/)
     window.dispatchEvent(new Event('online'))
     window.dispatchEvent(new Event('focus'))
     expect(auth.syncToken).not.toHaveBeenCalled()
-    expect(mocks.review).not.toHaveBeenCalled()
+    expect(mocks.initialize).not.toHaveBeenCalled()
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
-  it('shows only one Prepare cloud sync action with a separate status refresh', async () => {
-    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
-    await screen.findByText(/3 pending saves/)
-    expect(screen.getAllByRole('button', { name: 'Prepare cloud sync' })).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Refresh sync status' })).toBeInTheDocument()
+  it('prepares cloud-first sync after login without a review confirmation', async () => {
+    const applied = vi.fn()
+    const onBusy = vi.fn()
+    render(<CloudSync account={account} auth={auth} onBusy={onBusy} onApplied={applied} />)
+    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith(review, true), { timeout: 2000 })
+    expect(window.confirm).not.toHaveBeenCalled()
+    await screen.findByText(/Auto sync on/)
+    expect(applied).toHaveBeenCalledOnce()
+    expect(onBusy).toHaveBeenLastCalledWith(false)
   })
 
   it('publishes pending status without syncing on mount', async () => {
@@ -81,24 +95,34 @@ describe('explicit cloud sync controls', () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
-  it('explains the cloud-first rule and applies it after confirmation', async () => {
-    const applied = vi.fn()
-    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={applied} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Prepare cloud sync' }))
-    expect(await screen.findByText(/Device-only records not in the pending list: 2/)).toBeInTheDocument()
-    const activate = screen.getByRole('button', { name: 'Keep cloud and apply pending saves' })
-    vi.mocked(window.confirm).mockReturnValueOnce(false)
-    await userEvent.click(activate)
-    expect(mocks.initialize).not.toHaveBeenCalled()
-    await userEvent.click(activate)
-    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith(review))
-    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Cloud records will stay'))
-    await screen.findByText(/First sync completed/)
-    expect(applied).toHaveBeenCalledOnce()
-    expect(mocks.run).not.toHaveBeenCalled()
+  it('automatically syncs pending saves when enabled without a confirmation prompt', async () => {
+    mocks.state = { enabled: true, paused: false, autoSync: true }
+    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledOnce(), { timeout: 2000 })
+    expect(window.confirm).not.toHaveBeenCalled()
   })
 
-  it('shows persisted setup, retries the same operation, and exposes safe cancellation', async () => {
+  it('surfaces automatic sync failures and keeps pending saves for retry', async () => {
+    mocks.state = { enabled: true, paused: false, autoSync: true }
+    mocks.run.mockRejectedValueOnce(new Error('Network unavailable'))
+    const onOverview = vi.fn()
+    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()}
+      onOverview={onOverview} />)
+    await waitFor(() => expect(onOverview).toHaveBeenCalledWith(expect.objectContaining({
+      pendingOperations: 3, autoSync: true, autoSyncError: 'Network unavailable',
+    })), { timeout: 2000 })
+    expect(screen.getByRole('alert')).toHaveTextContent('Network unavailable')
+  })
+
+  it('enables automatic sync only through the explicit control after setup', async () => {
+    mocks.state = { enabled: true, paused: true }
+    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn Auto sync on' }))
+    expect(mocks.setAutomatic).toHaveBeenCalledWith(true)
+    expect(await screen.findByRole('button', { name: 'Turn Auto sync off' })).toBeInTheDocument()
+  })
+
+  it('automatically retries persisted setup, retains failures and exposes safe cancellation', async () => {
     mocks.state = {
       enabled: false, paused: true,
       setup: { operationId: 'frozen', source: 'cloud', expected: review.expected, records: [], checkpoint: 'saved', desired: null },
@@ -109,13 +133,13 @@ describe('explicit cloud sync controls', () => {
     expect(blocked).toHaveBeenCalledWith(true)
     expect(screen.getByRole('button', { name: /Cancel only if server/ })).toBeEnabled()
     mocks.retrySetup.mockRejectedValueOnce(new Error('Connection lost'))
-    await userEvent.click(screen.getByRole('button', { name: 'Retry first-sync setup' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost')
     expect(blocked).toHaveBeenLastCalledWith(true)
     await userEvent.click(screen.getByRole('button', { name: 'Retry first-sync setup' }))
-    await screen.findByText(/First sync completed/)
+    await screen.findByText(/Auto sync on/)
     expect(mocks.retrySetup).toHaveBeenCalledTimes(2)
     expect(mocks.initialize).not.toHaveBeenCalled()
+    expect(window.confirm).not.toHaveBeenCalled()
     expect(blocked).toHaveBeenLastCalledWith(false)
   })
 
@@ -137,10 +161,11 @@ describe('explicit cloud sync controls', () => {
   })
 
   it('does not send a request after the active account locks', async () => {
+    mocks.state = { enabled: true, paused: false, autoSync: false }
     render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
     await screen.findByText(/3 pending saves/)
     setLedgerDatabaseName(null)
-    await userEvent.click(screen.getByRole('button', { name: 'Prepare cloud sync' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sync now / Retry' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('locked or changed')
     expect(auth.syncToken).not.toHaveBeenCalled()
     expect(mocks.review).not.toHaveBeenCalled()

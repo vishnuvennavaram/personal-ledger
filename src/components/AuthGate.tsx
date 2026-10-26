@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Account, LedgerAuth } from '../lib/auth'
 import { errorMessage } from '../lib/errors'
-import { eraseLocalLedgerData } from '../lib/db'
+import { createSyncControlRepository, eraseLocalLedgerData } from '../lib/db'
 import { setLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import './auth.css'
 import { CloudSync } from './CloudSync'
@@ -24,6 +24,7 @@ interface AuthGateProps {
 export interface AuthGateControls {
   syncOverview: CloudSyncOverview
   openSync: () => void
+  setAutoSync: (enabled: boolean) => Promise<void>
 }
 
 export function AuthGate({ auth, children }: AuthGateProps) {
@@ -36,7 +37,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const syncApplied = useCallback(() => setLedgerVersion((value) => value + 1), [])
   const [syncOverview, setSyncOverview] = useState<CloudSyncOverview>({
-    pendingOperations: 0, enabled: false, paused: true, setupPending: false, busy: false,
+    pendingOperations: 0, enabled: false, paused: true, autoSync: false, setupPending: false, busy: false,
   })
   const [accessOpen, setAccessOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
@@ -50,12 +51,23 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [eraseBusy, setEraseBusy] = useState(false)
   const [eraseError, setEraseError] = useState('')
   const [eraseMessage, setEraseMessage] = useState('')
+  const [logoutErased, setLogoutErased] = useState(false)
+  const [logoutProcessing, setLogoutProcessing] = useState(false)
   const updateSyncOverview = useCallback((overview: CloudSyncOverview) => {
     setSyncOverview((previous) => previous.pendingOperations === overview.pendingOperations
       && previous.enabled === overview.enabled && previous.paused === overview.paused
+      && previous.autoSync === overview.autoSync && previous.autoSyncError === overview.autoSyncError
       && previous.setupPending === overview.setupPending && previous.busy === overview.busy ? previous : overview)
   }, [])
   const openSync = useCallback(() => setSyncOpen(true), [])
+  const syncControl = useMemo(() => createSyncControlRepository(), [])
+  const setAutoSync = useCallback(async (enabled: boolean) => {
+    const next = await syncControl.setAutomatic(enabled)
+    setSyncOverview((previous) => ({
+      ...previous, enabled: next.enabled, paused: next.paused, autoSync: next.autoSync ?? false,
+      setupPending: Boolean(next.setup),
+    }))
+  }, [syncControl])
   const accessDialog = useRef<HTMLDialogElement>(null)
   const syncDialog = useRef<HTMLDialogElement>(null)
 
@@ -168,17 +180,63 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   }
 
   async function signOut() {
-    if (!window.confirm('Sign out? Unsaved form changes will be discarded. Unsent saved records stay on this browser until you sync this account again.')) return
-    window.dispatchEvent(new Event('ledger-lock'))
+    if (access.status !== 'allowed') {
+      if (logoutErased) {
+        setBusy(true)
+        setActionError('')
+        try {
+          await auth.signOut()
+          setLogoutErased(false)
+          setRetry((value) => value + 1)
+        } catch (reason) {
+          setActionError(`Local data was already erased, but sign-out failed. ${errorMessage(reason)} Retry sign out.`)
+        } finally {
+          setBusy(false)
+        }
+        return
+      }
+      if (!window.confirm('Sign out? No local data will be erased because no approved account is open.')) return
+      window.dispatchEvent(new Event('ledger-lock'))
+      setBusy(true)
+      setActionError('')
+      try {
+        await auth.signOut()
+        setRetry((value) => value + 1)
+      } catch (reason) {
+        setActionError(`Sign out failed. ${errorMessage(reason)} Retry signing out.`)
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+    if (syncBusy || syncOverview.setupPending) {
+      setActionError('Finish synchronization or safely resolve the pending first-sync setup before signing out and erasing local data.')
+      return
+    }
+    if (!window.confirm('Sign out and permanently erase this account’s local records, attachments, pending saves and sync setup from this browser, including unsynced data? Any open form changes will also be discarded. Cloud data, your account and downloaded exports will not be changed.')) return
     setBusy(true)
+    setSyncBusy(true)
+    setLogoutProcessing(true)
     setActionError('')
+    let erased = false
     try {
+      window.dispatchEvent(new Event('ledger-logout-starting'))
+      await eraseLocalLedgerData(access.account.id)
+      erased = true
+      setLogoutErased(true)
+      window.dispatchEvent(new Event('ledger-lock'))
       await auth.signOut()
+      setLogoutErased(false)
       setRetry((value) => value + 1)
     } catch (reason) {
-      setActionError(`Your ledger is locked, but sign-out failed. ${errorMessage(reason)} Retry signing out.`)
+      setActionError(erased
+        ? `Local data was erased, but sign-out failed. ${errorMessage(reason)} Sign out again to finish.`
+        : `Local data was not erased, so you are still signed in. ${errorMessage(reason)}`)
+      if (!erased) window.dispatchEvent(new Event('ledger-logout-cancelled'))
     } finally {
       setBusy(false)
+      setSyncBusy(false)
+      setLogoutProcessing(false)
     }
   }
 
@@ -251,7 +309,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
               <span>Refresh</span>
             </button>
             <button className="secondary account-icon-button" aria-label="Sign out" title="Sign out"
-              disabled={busy} onClick={() => void signOut()}>
+              disabled={busy || syncBusy || syncOverview.setupPending} onClick={() => void signOut()}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></svg>
               <span>Sign out</span>
             </button>
@@ -264,7 +322,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             <h2 id="access-dialog-title">Access</h2>
             <button className="text-button" aria-label="Close access controls" onClick={() => setAccessOpen(false)}>Close</button>
           </div>
-          <p>Signed in as <strong>{access.account.email}</strong>. Records stay in this browser until you explicitly complete manual cloud-sync setup.</p>
+          <p>Signed in as <strong>{access.account.email}</strong>. First cloud sync starts automatically after login; queued local changes are applied after cloud data is loaded.</p>
           <p className="account-private-note">This is a browser-local ledger, separate for each account. Anyone with access to this browser profile can view it. Keep a full backup somewhere separate from this device.</p>
           <section className="account-delete-data" aria-label="Delete server data">
             <h3>Delete server data</h3>
@@ -331,11 +389,15 @@ export function AuthGate({ auth, children }: AuthGateProps) {
           <CloudSync auth={auth} account={access.account} onBusy={setSyncBusy} onApplied={syncApplied}
             onOverview={updateSyncOverview} />
         </dialog>
-        {syncBusy && <p className="account-sync-lock" role="status">Ledger temporarily locked while first-sync setup or synchronization completes.</p>}
+        {syncBusy && <p className="account-sync-lock" role="status">
+          {logoutProcessing
+            ? 'Erasing this account’s local data before signing out...'
+            : <>Ledger is syncing with cloud. First sync keeps cloud data, then applies queued local changes. <button className="text-button" onClick={openSync}>Open sync controls</button></>}
+        </p>}
         <div key={access.account.id}>
           {syncBusy ? null : <div key={ledgerVersion}>
             {typeof children === 'function'
-              ? children(access.account, { syncOverview, openSync })
+              ? children(access.account, { syncOverview, openSync, setAutoSync })
               : children}
           </div>}
         </div>
@@ -363,9 +425,11 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             <p>Sign in with an invited Google account to open your ledger.</p>
             <button className="primary" disabled={busy} onClick={() => void signIn()}>{busy ? 'Working...' : 'Sign in with Google'}</button>
           </>}
-        {access.status !== 'checking' && <button className="text-button" disabled={busy} onClick={() => void signOut()}>Sign out / change account</button>}
+        {access.status !== 'checking' && <button className="text-button" disabled={busy} onClick={() => void signOut()}>
+          {logoutErased ? 'Retry sign out' : 'Sign out / change account'}
+        </button>}
         {actionError && <p className="error" role="alert">{actionError}</p>}
-        <p className="auth-note">An internet connection is required to verify access when opening the app. Financial records are saved in this browser, separate for each account. Optional manual cloud sync requires explicit setup and confirmation. Existing pre-login dummy data is left untouched.</p>
+        <p className="auth-note">An internet connection is required to verify access when opening the app. Financial records are kept separately for each account. First cloud sync starts automatically after login; sign-out warns before erasing local records.</p>
       </section>
     </main>
   )

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Account, LedgerAuth } from '../lib/auth'
-import { createSyncControlRepository, exportSyncBackup, syncSetupRepository } from '../lib/db'
+import { createSyncControlRepository, syncSetupRepository } from '../lib/db'
 import type { SyncControl, SyncSetupStatus } from '../lib/db'
 import { createSyncController, withAccountSyncLock } from '../lib/syncController'
-import type { FirstSyncReview } from '../lib/syncController'
 import { createSyncTransport } from '../lib/sync'
 import { isCurrentLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import { errorMessage } from '../lib/errors'
@@ -12,6 +11,8 @@ export interface CloudSyncOverview {
   pendingOperations: number
   enabled: boolean
   paused: boolean
+  autoSync: boolean
+  autoSyncError?: string
   setupPending: boolean
   busy: boolean
 }
@@ -27,17 +28,24 @@ export function CloudSync({
 }) {
   const [state, setState] = useState<SyncControl>({ enabled: false, paused: true })
   const [counts, setCounts] = useState<SyncSetupStatus | null>(null)
-  const [review, setReview] = useState<FirstSyncReview | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [autoSyncError, setAutoSyncError] = useState('')
   const [message, setMessage] = useState('')
   const alive = useRef(true)
   const stopped = useRef(false)
+  const busyRef = useRef(false)
+  const autoSyncTimer = useRef<number | null>(null)
+  const automaticAttempt = useRef<() => Promise<void>>(async () => {})
+  const performRef = useRef(perform)
   const control = useMemo(() => createSyncControlRepository(), [])
 
   useEffect(() => {
     alive.current = true
-    return () => { alive.current = false }
+    return () => {
+      alive.current = false
+      if (autoSyncTimer.current !== null) window.clearTimeout(autoSyncTimer.current)
+    }
   }, [])
 
   const guard = useCallback(() => {
@@ -55,22 +63,6 @@ export function CloudSync({
     return next
   }, [control, guard])
 
-  useEffect(() => {
-    let disposed = false
-    void Promise.all([createSyncControlRepository().get(), syncSetupRepository.status()]).then(([next, status]) => {
-      if (!disposed) { setState(next); setCounts(status); if (next.setup) onBusy(true) }
-    }).catch((reason: unknown) => { if (!disposed) setError(errorMessage(reason)) })
-    return () => { disposed = true }
-  }, [account.id, onBusy])
-
-  useEffect(() => {
-    const updateQueueStatus = () => {
-      void refresh().catch((reason: unknown) => setError(errorMessage(reason)))
-    }
-    window.addEventListener('ledger-sync-queue-changed', updateQueueStatus)
-    return () => window.removeEventListener('ledger-sync-queue-changed', updateQueueStatus)
-  }, [account.id, refresh])
-
   async function controller() {
     guard()
     const token = await auth.syncToken(account.id)
@@ -80,37 +72,31 @@ export function CloudSync({
     ), guard)
   }
 
-  async function perform(action: 'review' | 'initialize' | 'retry' | 'sync' | 'cancel') {
-    if (busy) return
-    const replacesLocal = ['initialize', 'retry', 'sync'].includes(action)
-    if (replacesLocal && !window.confirm(
+  async function perform(action: 'sync' | 'cancel' | 'automatic-setup', automatic = false) {
+    if (busyRef.current || (automatic && stopped.current)) return
+    const replacesLocal = ['sync', 'automatic-setup'].includes(action)
+    if (replacesLocal && !automatic && !window.confirm(
       `${action === 'sync' ? 'Sync saved records now?' : `Complete first sync for ${account.email}? Cloud records will stay, and only pending saved changes will be applied. Other device-only records will stay on this device.`} Unsaved forms will close. Continue?`,
     )) return
-    stopped.current = false
+    if (!automatic) stopped.current = false
+    busyRef.current = true
     setBusy(true)
     setError('')
     setMessage('')
+    if (automatic) setAutoSyncError('')
     if (replacesLocal) onBusy(true)
+    let succeeded = false
     try {
       await withAccountSyncLock(account.id, async () => {
         const engine = await controller()
-        if (action === 'review') {
-          setReview(await engine.review())
-          setMessage('Cloud and pending changes reviewed. Device-only records will stay on this device.')
-        } else if (action === 'initialize') {
-          if (!review) throw new Error('Prepare a cloud sync review before continuing.')
-          await engine.initialize(review)
-          setReview(null)
-          setMessage('First sync completed. Manual synchronization is paused until you resume.')
-          onApplied()
-        } else if (action === 'retry') {
-          await engine.retrySetup()
-          setReview(null)
-          setMessage('First sync completed. Manual synchronization is paused until you resume.')
+        if (action === 'automatic-setup') {
+          const current = await control.get()
+          if (current.setup) await engine.retrySetup(true)
+          else await engine.initialize(await engine.review(), true)
+          setMessage('First cloud sync completed. Cloud data was kept, queued local changes were applied, and Auto sync is on.')
           onApplied()
         } else if (action === 'cancel') {
           await engine.cancelSetup()
-          setReview(null)
           setMessage('Server confirmed setup never committed and blocked its operation ID. Local ledger and pending saves are unchanged.')
         } else {
           const result = await engine.run()
@@ -118,8 +104,14 @@ export function CloudSync({
           onApplied()
         }
       })
+      if (action === 'sync') setAutoSyncError('')
+      succeeded = true
     } catch (reason) {
-      if (alive.current) setError(errorMessage(reason))
+      if (alive.current) {
+        const detail = errorMessage(reason)
+        setError(detail)
+        if (automatic) setAutoSyncError(detail)
+      }
     } finally {
       if (alive.current) {
         try {
@@ -132,19 +124,118 @@ export function CloudSync({
           onBusy(true)
         }
         setBusy(false)
+        busyRef.current = false
+        if (automatic && succeeded) scheduleAutomaticSync()
       }
     }
   }
+
+  useEffect(() => {
+    performRef.current = perform
+  })
+
+  const scheduleAutomaticSync = useCallback(() => {
+    if (autoSyncTimer.current !== null) window.clearTimeout(autoSyncTimer.current)
+    autoSyncTimer.current = window.setTimeout(() => {
+      autoSyncTimer.current = null
+      void automaticAttempt.current()
+    }, 500)
+  }, [])
+
+  useEffect(() => {
+    automaticAttempt.current = async () => {
+      if (!alive.current || busyRef.current || !navigator.onLine) return
+      if (stopped.current) return
+      if (document.querySelector('dialog[open]')) {
+        autoSyncTimer.current = window.setTimeout(() => {
+          autoSyncTimer.current = null
+          void automaticAttempt.current()
+        }, 1000)
+        return
+      }
+      try {
+        const next = await refresh()
+        if (stopped.current) return
+        if (next.setup || !next.enabled) {
+          await performRef.current('automatic-setup', true)
+          return
+        }
+        if (!next.autoSync || !next.enabled || next.paused || next.setup) return
+        const status = await syncSetupRepository.status()
+        setCounts(status)
+        if (status.pendingOperations > 0) await performRef.current('sync', true)
+      } catch (reason) {
+        if (!alive.current) return
+        const detail = errorMessage(reason)
+        setError(detail)
+        setAutoSyncError(detail)
+      }
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    let disposed = false
+    void Promise.all([control.get(), syncSetupRepository.status()]).then(([next, status]) => {
+      if (!disposed) {
+        setState(next)
+        setCounts(status)
+        if (next.setup) onBusy(true)
+        if (next.setup || !next.enabled || (next.autoSync && !next.paused && status.pendingOperations > 0)) {
+          scheduleAutomaticSync()
+        }
+      }
+    }).catch((reason: unknown) => { if (!disposed) setError(errorMessage(reason)) })
+    return () => { disposed = true }
+  }, [account.id, control, onBusy, scheduleAutomaticSync])
+
+  useEffect(() => {
+    const updateQueueStatus = () => {
+      void refresh().then((next) => {
+        if (next.setup || !next.enabled || (next.autoSync && !next.paused)) scheduleAutomaticSync()
+      }).catch((reason: unknown) => {
+        const detail = errorMessage(reason)
+        setError(detail)
+        if (state.autoSync) setAutoSyncError(detail)
+      })
+    }
+    const updateSyncControl = () => { void updateQueueStatus() }
+    const reconnect = () => { void updateQueueStatus() }
+    const logoutStarting = () => {
+      stopped.current = true
+      if (autoSyncTimer.current !== null) window.clearTimeout(autoSyncTimer.current)
+      autoSyncTimer.current = null
+    }
+    const logoutCancelled = () => {
+      stopped.current = false
+      void updateQueueStatus()
+    }
+    window.addEventListener('ledger-sync-queue-changed', updateQueueStatus)
+    window.addEventListener('ledger-sync-control-changed', updateSyncControl)
+    window.addEventListener('online', reconnect)
+    window.addEventListener('focus', updateQueueStatus)
+    window.addEventListener('ledger-logout-starting', logoutStarting)
+    window.addEventListener('ledger-logout-cancelled', logoutCancelled)
+    return () => {
+      window.removeEventListener('ledger-sync-queue-changed', updateQueueStatus)
+      window.removeEventListener('ledger-sync-control-changed', updateSyncControl)
+      window.removeEventListener('online', reconnect)
+      window.removeEventListener('focus', updateQueueStatus)
+      window.removeEventListener('ledger-logout-starting', logoutStarting)
+      window.removeEventListener('ledger-logout-cancelled', logoutCancelled)
+    }
+  }, [account.id, refresh, scheduleAutomaticSync, state.autoSync])
 
   useEffect(() => {
     onOverview?.({
       pendingOperations: counts?.pendingOperations ?? 0,
       enabled: state.enabled,
       paused: state.paused,
+      autoSync: state.autoSync ?? false,
+      autoSyncError,
       setupPending: Boolean(state.setup),
       busy,
     })
-  }, [onOverview, counts?.pendingOperations, state.enabled, state.paused, state.setup, busy])
+  }, [onOverview, counts?.pendingOperations, state.enabled, state.paused, state.autoSync, autoSyncError, state.setup, busy])
 
   async function pause(paused: boolean) {
     if (paused) stopped.current = true
@@ -152,47 +243,44 @@ export function CloudSync({
       await control.pause(paused)
       stopped.current = false
       await refresh()
-      setMessage(paused ? 'Sync paused. Pending saves stay on this device.' : 'Manual sync enabled. Use Sync now / Retry; nothing uploads automatically.')
+      setMessage(paused ? 'Sync paused. Pending saves stay on this device.' : 'Manual sync enabled. Use Sync now / Retry, or turn on Auto sync.')
     } catch (reason) { setError(errorMessage(reason)) }
   }
 
-  async function download(which: 'local' | 'cloud') {
-    if (!review) return
+  async function setAutomatic(autoSync: boolean) {
     try {
-      const blob = await exportSyncBackup(review[which])
-      guard()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `personal-ledger-${which}-${new Date().toISOString().slice(0, 10)}.json`
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (reason) { setError(`Backup download failed. ${errorMessage(reason)}`) }
+      const next = await control.setAutomatic(autoSync)
+      setState(next)
+      setAutoSyncError('')
+      setError('')
+      setMessage(autoSync
+        ? 'Auto sync is on. Saved changes sync when online.'
+        : 'Auto sync is off. Pending saves stay on this device until you sync manually.')
+      if (autoSync) scheduleAutomaticSync()
+    } catch (reason) {
+      setError(errorMessage(reason))
+    }
   }
 
   return <section className="sync-setup" aria-label="Cloud synchronization">
     <h2>Cloud synchronization</h2>
-    <p role="status">{busy ? 'Working...' : state.setup ? 'First-sync setup pending. Editing is locked until retry or safe cancellation.' : !state.enabled ? 'Sync off' : state.paused ? 'Sync paused' : 'Manual sync ready'}
+    <p role="status">{busy ? state.enabled ? 'Syncing saved changes...' : 'Preparing cloud sync from your cloud data...' : state.setup ? 'First-sync setup pending. Editing is locked until retry or safe cancellation.' : !state.enabled ? 'Sync off' : state.paused ? 'Sync paused' : state.autoSync ? 'Auto sync on' : 'Manual sync ready'}
       {counts && ` | ${counts.pendingOperations} pending saves (last check)`}
       {state.lastSuccess && ` | Last successful sync: ${new Date(state.lastSuccess).toLocaleString()}`}</p>
-    <p>No automatic uploads. Cloud records are private to this account, not end-to-end encrypted. The last server-accepted save wins; a late offline upload can replace a newer value. Unsent records stay on this device.</p>
-    {!state.enabled && !state.setup && <button className="secondary" disabled={busy} onClick={() => void perform('review')}>Prepare cloud sync</button>}
-    {review && !state.setup && <>
-      <p>Cloud: {review.cloud.length} records including files. Pending saved changes: {review.pending.length}. Device-only records not in the pending list: {review.deviceOnlyRecords} (stay on this device and are not uploaded).</p>
-      <button disabled={busy} onClick={() => void download('local')}>Download reviewed device backup</button>
-      <button disabled={busy} onClick={() => void download('cloud')}>Download reviewed cloud backup</button>
-      <p>Backups are optional. The app checks for changes again before applying this review.</p>
-      <button className="primary" disabled={busy} onClick={() => void perform('initialize')}>Keep cloud and apply pending saves</button>
-    </>}
+    <p>{state.autoSync ? 'Saved changes sync automatically when online.' : 'Auto sync uploads are off.'} First setup runs after login: cloud data is kept, queued local changes are applied, and unqueued device-only records stay on this device. Cloud records are private to this account, not end-to-end encrypted. The last server-accepted save wins; a late offline upload can replace a newer value.</p>
+    {!state.enabled && !state.setup && <button className="secondary" disabled={busy}
+      onClick={() => void perform('automatic-setup', true)}>Retry cloud sync setup</button>}
     {state.setup && <>
-      <p>Setup is waiting to finish. Retry uses the same saved changes if a connection was lost. Editing is paused until setup finishes or is safely canceled.</p>
-      <button disabled={busy} onClick={() => void perform('retry')}>Retry first-sync setup</button>
+      <p>Setup is waiting to finish. The app retries the same saved operation after reconnecting. Editing is paused until setup finishes or is safely canceled.</p>
+      <button disabled={busy} onClick={() => void perform('automatic-setup', true)}>Retry first-sync setup</button>
       <button disabled={busy} onClick={() => void perform('cancel')}>Cancel only if server confirms no commit</button>
     </>}
     {state.enabled && <>
       <button disabled={!state.paused || busy} onClick={() => void pause(false)}>Resume manual sync</button>
       <button disabled={state.paused} onClick={() => void pause(true)}>Pause sync</button>
       <button className="primary" disabled={busy || state.paused} onClick={() => void perform('sync')}>Sync now / Retry</button>
+      <button className="secondary" disabled={busy} aria-pressed={state.autoSync ?? false}
+        onClick={() => void setAutomatic(!state.autoSync)}>{state.autoSync ? 'Turn Auto sync off' : 'Turn Auto sync on'}</button>
     </>}
     <button disabled={busy} onClick={() => {
       stopped.current = false

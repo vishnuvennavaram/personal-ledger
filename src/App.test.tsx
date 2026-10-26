@@ -96,12 +96,16 @@ describe('ledger interface', () => {
       subscribe: vi.fn(() => () => {}),
     }
     const openSync = vi.fn()
+    const setAutoSync = vi.fn(async () => {})
     const user = userEvent.setup()
     const controls = {
-      syncOverview: { pendingOperations: 2, enabled: true, paused: false, setupPending: false, busy: false },
+      syncOverview: { pendingOperations: 2, enabled: true, paused: false, autoSync: false, setupPending: false, busy: false },
       openSync,
+      setAutoSync,
     }
     const { rerender } = render(<App auth={auth} account={account} syncControls={controls} />)
+    await user.click(screen.getByRole('button', { name: 'Auto sync: Off' }))
+    expect(setAutoSync).toHaveBeenCalledWith(true)
     const syncButton = await screen.findByRole('button', { name: 'Sync needed (2 pending)' })
     expect(syncButton).toBeEnabled()
     await user.click(syncButton)
@@ -117,6 +121,21 @@ describe('ledger interface', () => {
     }} />)
     expect(screen.queryByRole('button', { name: /Sync needed|saved locally - offline/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Sync settings|Set up cloud sync/ })).not.toBeInTheDocument()
+  })
+
+  it('opens first-time sync setup instead of enabling auto sync before review', async () => {
+    const account: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'user@example.com' }
+    const auth = { account: vi.fn(async () => account), isAdmin: vi.fn(async () => false) } as unknown as LedgerAuth
+    const openSync = vi.fn()
+    const setAutoSync = vi.fn(async () => {})
+    render(<App auth={auth} account={account} syncControls={{
+      syncOverview: { pendingOperations: 1, enabled: false, paused: true, autoSync: false, setupPending: false, busy: false },
+      openSync, setAutoSync,
+    }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Auto sync: Off' }))
+    expect(openSync).toHaveBeenCalledOnce()
+    expect(setAutoSync).not.toHaveBeenCalled()
+    expect(screen.getByText('Complete first-time sync setup to turn it on.')).toBeInTheDocument()
   })
 
   it('opens export options in a popup instead of showing them above the tabs', async () => {

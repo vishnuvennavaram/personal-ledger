@@ -66,7 +66,7 @@ export function createSyncController(
         && !queuedKeys.has(syncKey(collection, getRecordId(record)))).length
       return { local: capture.records, pending: capture.pending, cloud, expected, checkpoint: capture.checkpoint, deviceOnlyRecords }
     },
-    async initialize(review: FirstSyncReview) {
+    async initialize(review: FirstSyncReview, autoSync = false) {
       checkAccount()
       const operationId = createId()
       const desiredByKey = new Map<string, RemoteChange>()
@@ -150,9 +150,9 @@ export function createSyncController(
         records: [...localByKey.values()], excludedRecords, uploadDocuments: [...uploadDocuments],
         checkpoint: review.checkpoint,
       })
-      return this.retrySetup()
+      return this.retrySetup(autoSync)
     },
-    async retrySetup() {
+    async retrySetup(autoSync = false) {
       checkAccount()
       const state = await control.get()
       const setup = state.setup
@@ -187,7 +187,7 @@ export function createSyncController(
       }
       checkAccount()
       await control.finish(setup.records, setup.checkpoint, {
-        enabled: true, paused: true, lastSuccess: new Date().toISOString(),
+        enabled: true, paused: !autoSync, autoSync, lastSuccess: new Date().toISOString(),
       })
     },
     async cancelSetup() {

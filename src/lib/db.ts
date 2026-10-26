@@ -1938,6 +1938,7 @@ export async function exportSyncBackup(records: LocalSyncRecord[]): Promise<Blob
 export interface SyncControl {
   enabled: boolean
   paused: boolean
+  autoSync?: boolean
   lastSuccess?: string
   setup?: {
     operationId: string
@@ -1967,8 +1968,24 @@ export function createSyncControlRepository(databaseName = DATABASE_NAME) {
       try {
         const tx = database.transaction('syncControl', 'readwrite')
         const state = await tx.store.get('primary') ?? { enabled: false, paused: true }
-        await tx.store.put({ ...state, paused }, 'primary')
+        await tx.store.put({ ...state, paused, ...(paused ? { autoSync: false } : {}) }, 'primary')
         await tx.done
+      } finally { database.close() }
+    },
+    async setAutomatic(autoSync: boolean): Promise<SyncControl> {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction('syncControl', 'readwrite')
+        const state = await tx.store.get('primary') ?? { enabled: false, paused: true }
+        if (autoSync && (!state.enabled || state.setup)) {
+          await tx.done
+          throw new Error('Complete first-sync setup before enabling automatic sync.')
+        }
+        const next = { ...state, autoSync, ...(autoSync ? { paused: false } : {}) }
+        await tx.store.put(next, 'primary')
+        await tx.done
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('ledger-sync-control-changed'))
+        return next
       } finally { database.close() }
     },
     async cancel(operationId: string): Promise<void> {

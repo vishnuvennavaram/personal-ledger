@@ -86,6 +86,17 @@ afterEach(async () => {
 })
 
 describe('durable first-sync activation and manual controller', () => {
+  it('requires completed cloud setup before enabling automatic sync', async () => {
+    await expect(control.setAutomatic(true)).rejects.toThrow('Complete first-sync setup')
+    expect(await control.get()).toMatchObject({ enabled: false, paused: true })
+  })
+
+  it('can finish first sync with automatic sync enabled', async () => {
+    const { engine } = fixture()
+    await engine.initialize(await engine.review(), true)
+    expect(await control.get()).toMatchObject({ enabled: true, paused: false, autoSync: true })
+  })
+
   it('keeps unqueued device-only records local without uploading them', async () => {
     const saved = await ledger.add(exampleInput)
     const loan = await createLoanRepository(name).save(exampleLoanInput({ direction: 'borrowed' }))
@@ -106,8 +117,11 @@ describe('durable first-sync activation and manual controller', () => {
     expect(await ledger.list()).toEqual([saved])
     expect(await createLoanDocumentRepository(name).list(loan.id)).toHaveLength(1)
     await control.pause(false)
+    expect(await control.setAutomatic(true)).toMatchObject({ enabled: true, paused: false, autoSync: true })
     await engine.run()
     expect(await createLoanDocumentRepository(name).list(loan.id)).toMatchObject([{ id: document.id }])
+    await control.setAutomatic(false)
+    expect(await control.get()).toMatchObject({ enabled: true, autoSync: false })
   })
 
   it('keeps cloud data, overlays pending edits, and excludes other device-only records', async () => {

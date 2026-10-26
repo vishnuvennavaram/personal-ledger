@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthGate } from './AuthGate'
 import type { Account, LedgerAuth } from '../lib/auth'
 import { getLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
+import { createLedgerRepository } from '../lib/db'
+import { exampleInput } from '../test/fixtures'
+
+vi.mock('./CloudSync', () => ({ CloudSync: () => null }))
 
 const alice: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'alice@example.com' }
 const bob: Account = { id: '00000000-0000-4000-8000-000000000002', email: 'bob@example.com' }
@@ -47,8 +51,29 @@ describe('invite-only login gate', () => {
     expect(getLedgerDatabaseName()).toBe(userDatabaseName(alice.id))
     expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
-    expect(await screen.findByRole('dialog', { name: 'Access' })).toHaveTextContent('Records stay in this browser')
+    expect(await screen.findByRole('dialog', { name: 'Access' })).toHaveTextContent('First cloud sync starts automatically')
     expect(screen.queryByText('Private ledger')).toBeInTheDocument()
+  })
+
+  it('warns and erases the account local data before explicit sign-out', async () => {
+    const logoutAccount: Account = {
+      id: '00000000-0000-4000-8000-000000000009', email: 'logout@example.com',
+    }
+    const { auth } = authFixture(logoutAccount)
+    const repository = createLedgerRepository(userDatabaseName(logoutAccount.id))
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    await repository.add(exampleInput)
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('including unsynced data'))
+    expect(auth.signOut).not.toHaveBeenCalled()
+    expect(await repository.list()).toHaveLength(1)
+
+    vi.mocked(window.confirm).mockReturnValueOnce(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledOnce())
+    expect(await repository.list()).toEqual([])
   })
 
   it('opens backup export from the account bar and sync controls from the app action', async () => {
@@ -65,7 +90,7 @@ describe('invite-only login gate', () => {
     const refreshIcon = screen.getByRole('button', { name: 'Refresh ledger' }).querySelector('svg path')?.getAttribute('d')
     expect(refreshIcon).not.toBe(backupIcon)
     await userEvent.click(screen.getByRole('button', { name: 'Open backup and export' }))
-    expect(openExport).toHaveBeenCalledOnce()
+    await waitFor(() => expect(openExport).toHaveBeenCalledOnce())
     window.removeEventListener('ledger-open-export', openExport)
     await userEvent.click(screen.getByRole('button', { name: 'Open sync action' }))
     expect(await screen.findByRole('dialog', { name: 'Sync' })).toBeVisible()
@@ -184,10 +209,10 @@ describe('invite-only login gate', () => {
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
     await screen.findByText('Private ledger')
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your ledger is locked')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Local data was erased, but sign-out failed')
     expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
     expect(() => getLedgerDatabaseName()).toThrow('Sign in')
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out / change account' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Retry sign out' }))
     await screen.findByRole('button', { name: 'Sign in with Google' })
   })
 

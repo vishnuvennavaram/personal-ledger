@@ -2,7 +2,7 @@
 
 A mobile-friendly, local-first financial tracker built with React, TypeScript,
 Vite, IndexedDB and PWA app-shell caching. Google sign-in is invite-only.
-Manual cloud sync is optional and never uploads automatically.
+First cloud sync starts automatically after login; Auto sync can be turned off.
 
 ## Features
 
@@ -35,10 +35,15 @@ Manual cloud sync is optional and never uploads automatically.
   or downloaded exports. Type `ERASE` to confirm; this cannot be undone.
 - Saves remain local and enter a durable pending queue. First sync keeps cloud
   data, then applies queued additions, edits and deletions. Other device-only
-  records stay on that device. Setup and sync are manual; errors retain pending
-  changes for retry.
-- After setup, use **Resume manual sync**, then **Sync now / Retry**. There are
-  no automatic or reconnect-triggered uploads.
+  records stay on that device. First sync prepares automatically after login.
+- Auto sync turns on after first sync and uploads saved changes when online,
+  after reconnect, or when reopening the app. Turn it off with the top **Auto
+  sync** control; pending saves then stay local until you use **Sync now / Retry**.
+  Failed uploads keep pending saves and show an error.
+- **Sign out** warns, then erases this account's local records, attachments,
+  pending saves and sync setup before signing out. Unsaved forms are discarded.
+  Cloud data and downloaded exports remain unchanged. Cancel the warning to
+  keep local data and stay in.
 
 ## Run locally
 
