@@ -8,19 +8,22 @@ import {
   calculateEquityProjection,
   calculateLongestSIPStreak,
   calculatePortfolioEstimate,
+  calculatePortfolioExpectedReturn,
   contributionDefaults,
   MAX_SIP_AMOUNT_PAISE,
+  plannedSIPForMonth,
   recentContributionDetailCutoff,
 } from '../../lib/equitySip'
 import { formatDate, todayLocal } from '../../lib/ledger'
-import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
+import { amountForInput, formatCompactRupees, formatLoanMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
+import { RecordTile } from '../../components/RecordTile'
 import { LoanDialog } from '../loans/LoanForms'
+import '../loans/loans.css'
 import './equity.css'
 
-type FundDraft = { id: string; name: string; monthlyAmount: string }
-type ProjectionFundDraft = { id: string; monthlyAmount: string; growthRate: string }
-type Dialog = 'settings' | 'record' | 'planned' | 'skip' | 'removeContribution' | null
+type FundDraft = { id: string; name: string; monthlyAmount: string; growthRate: string }
+type Dialog = 'valuation' | 'plan' | 'record' | 'skip' | 'removeContribution' | null
 
 interface Props {
   onTransactionsChanged: () => void
@@ -39,9 +42,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
   const [valuationDate, setValuationDate] = useState('')
   const [scheduleEndMonth, setScheduleEndMonth] = useState('')
   const [fundDrafts, setFundDrafts] = useState<FundDraft[]>([])
-  const [projectionFundDrafts, setProjectionFundDrafts] = useState<ProjectionFundDraft[]>([])
   const [projectionGrowthDraft, setProjectionGrowthDraft] = useState('0')
-  const [showProjectionAssumptions, setShowProjectionAssumptions] = useState(false)
   const [viewMode, setViewMode] = useState<'portfolio' | 'estimate'>('portfolio')
   const [recordAmounts, setRecordAmounts] = useState<Record<string, string>>({})
   const [contributionDate, setContributionDate] = useState(todayLocal())
@@ -65,36 +66,35 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     setFundDrafts(data.portfolio?.funds.map((fund) => ({
       id: fund.id, name: fund.name,
       monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-    })) ?? [])
-    setProjectionGrowthDraft(String(data.portfolio?.annual_growth_percent ?? 0))
-    setProjectionFundDrafts(data.portfolio?.funds.map((fund) => ({
-      id: fund.id,
-      monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
       growthRate: String(fund.annual_growth_percent ?? 0),
     })) ?? [])
+    setProjectionGrowthDraft(String(data.portfolio?.annual_growth_percent ?? 0))
   }, (reason: unknown) => {
     setLoadError(`Could not load SIP records. ${errorMessage(reason)} Saved records have not been cleared.`)
   }).finally(() => setLoading(false)), [])
 
   useEffect(() => { void load() }, [load])
 
-  function openSettings() {
+  function openPlanSettings() {
     setError('')
     setNotice('')
     setFundToDelete(null)
-    setDialog('settings')
+    setDialog('plan')
+  }
+
+  function openValuation() {
+    setError('')
+    setNotice('')
+    setCurrentValue(portfolio?.current_value_paise == null ? '' : amountForInput(portfolio.current_value_paise))
+    setValuationDate(portfolio?.valuation_date ?? '')
+    setProjectionGrowthDraft(String(portfolio?.annual_growth_percent ?? 0))
+    setDialog('valuation')
   }
 
   function openEstimation() {
     setError('')
     setNotice('')
-    setShowProjectionAssumptions(false)
     setProjectionGrowthDraft(String(portfolio?.annual_growth_percent ?? 0))
-    setProjectionFundDrafts(portfolio?.funds.map((fund) => ({
-      id: fund.id,
-      monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-      growthRate: String(fund.annual_growth_percent ?? 0),
-    })) ?? [])
     setViewMode('estimate')
   }
 
@@ -117,7 +117,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
   }
 
   function addFund() {
-    setFundDrafts((current) => [...current, { id: createId(), name: '', monthlyAmount: '' }])
+    setFundDrafts((current) => [...current, { id: createId(), name: '', monthlyAmount: '', growthRate: '0' }])
   }
 
   async function saveContribution(event: FormEvent<HTMLFormElement>) {
@@ -144,7 +144,34 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     }
   }
 
-  async function savePortfolio(event: FormEvent<HTMLFormElement>) {
+  async function saveValuation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const saved = await equitySipRepository.savePortfolio({
+        current_value_paise: optionalAmount(currentValue, { allowZero: true }),
+        valuation_date: valuationDate || null,
+        annual_growth_percent: Number(projectionGrowthDraft),
+        funds: portfolio?.funds ?? [],
+        schedule_end_month: portfolio?.schedule_end_month ?? null,
+      }, portfolio?.created_at === new Date(0).toISOString() ? undefined : portfolio ?? undefined)
+      setPortfolio(saved)
+      setCurrentValue(saved.current_value_paise === null ? '' : amountForInput(saved.current_value_paise))
+      setValuationDate(saved.valuation_date ?? '')
+      setProjectionGrowthDraft(String(saved.annual_growth_percent ?? 0))
+      setDialog(null)
+      setNotice('Portfolio value and expected return updated.')
+    } catch (reason) {
+      setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
     setBusy(true)
@@ -155,12 +182,12 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         id: fund.id,
         name: fund.name.trim(),
         monthly_amount_paise: optionalAmount(fund.monthlyAmount, { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
-        annual_growth_percent: portfolio?.funds.find((saved) => saved.id === fund.id)?.annual_growth_percent ?? 0,
+        annual_growth_percent: Number(fund.growthRate),
         skipped_months: portfolio?.funds.find((saved) => saved.id === fund.id)?.skipped_months ?? [],
       }))
       const saved = await equitySipRepository.savePortfolio({
-        current_value_paise: optionalAmount(currentValue, { allowZero: true }),
-        valuation_date: valuationDate || null,
+        current_value_paise: portfolio?.current_value_paise ?? null,
+        valuation_date: portfolio?.valuation_date ?? null,
         annual_growth_percent: portfolio?.annual_growth_percent ?? 0,
         funds,
         schedule_end_month: scheduleEndMonth || null,
@@ -169,15 +196,11 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
       setFundDrafts(saved.funds.map((fund) => ({
         id: fund.id, name: fund.name,
         monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-      })))
-      setProjectionFundDrafts(saved.funds.map((fund) => ({
-        id: fund.id,
-        monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
         growthRate: String(fund.annual_growth_percent ?? 0),
       })))
       setDialog(null)
       setProjectionGrowthDraft(String(saved.annual_growth_percent ?? 0))
-      setNotice('Portfolio settings updated.')
+      setNotice('SIP plan updated.')
     } catch (reason) {
       setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
     } finally {
@@ -196,10 +219,6 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
       setFundDrafts(saved.funds.map((fund) => ({
         id: fund.id, name: fund.name,
         monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-      })))
-      setProjectionFundDrafts(saved.funds.map((fund) => ({
-        id: fund.id,
-        monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
         growthRate: String(fund.annual_growth_percent ?? 0),
       })))
       setContributions((await equitySipRepository.list()).contributions)
@@ -207,46 +226,6 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
       setNotice('Fund removed. All-time SIP totals are retained.')
     } catch (reason) {
       setError(`Not removed. ${errorMessage(reason)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function saveProjectionAssumptions() {
-    if (!portfolio || busy) return
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const funds = portfolio.funds.map((fund) => {
-        const draft = projectionFundDrafts.find((item) => item.id === fund.id)
-        return {
-          ...fund,
-          monthly_amount_paise: optionalAmount(draft?.monthlyAmount ?? '', { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
-          annual_growth_percent: Number(draft?.growthRate ?? fund.annual_growth_percent ?? 0),
-        }
-      })
-      const saved = await equitySipRepository.savePortfolio({
-        current_value_paise: portfolio.current_value_paise,
-        valuation_date: portfolio.valuation_date,
-        annual_growth_percent: Number(projectionGrowthDraft),
-        funds,
-        schedule_end_month: portfolio.schedule_end_month,
-      }, portfolio)
-      setPortfolio(saved)
-      setProjectionGrowthDraft(String(saved.annual_growth_percent ?? 0))
-      setProjectionFundDrafts(saved.funds.map((fund) => ({
-        id: fund.id,
-        monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-        growthRate: String(fund.annual_growth_percent ?? 0),
-      })))
-      setFundDrafts(saved.funds.map((fund) => ({
-        id: fund.id, name: fund.name,
-        monthlyAmount: fund.monthly_amount_paise === null ? '' : amountForInput(fund.monthly_amount_paise),
-      })))
-      setNotice('Portfolio estimation assumptions updated.')
-    } catch (reason) {
-      setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
     } finally {
       setBusy(false)
     }
@@ -272,38 +251,68 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
 
   const totalContributed = contributions.reduce((total, item) => total + BigInt(item.amount_paise), 0n)
   const currentPortfolioValue = calculateCurrentPortfolioValue(portfolio, contributions)
+  const portfolioExpectedReturn = calculatePortfolioExpectedReturn(portfolio, contributions)
   const longestSIPStreak = calculateLongestSIPStreak(contributions)
-  const nextMonthContribution = calculateEquityProjection(portfolio, 1).projectedContributions
   const activeFunds = portfolio?.funds.filter((fund) => fund.monthly_amount_paise !== null) ?? []
   const recentContributions = contributions.filter((contribution) =>
     !contribution.archived && contribution.date >= recentContributionDetailCutoff())
   const estimatePoints = calculatePortfolioEstimate(portfolio, contributions, 60)
+  const projectedContributions = calculateEquityProjection(portfolio, 60).projectedContributions
   const chartValues = estimatePoints.map((point) => Number(point.value))
   const chartMaximum = Math.max(...chartValues, 1)
+  const chartY = (value: bigint) => 174 - Number(value) / chartMaximum * 150
+  const yearlyEstimatePoints = [0, 12, 24, 36, 48, 60].map((month) => ({
+    year: month / 12,
+    point: estimatePoints[month],
+  }))
+  const yearlyAxisPoints = [...new Map(yearlyEstimatePoints.map(({ year, point }) => [
+    point.value.toString(), { year, point },
+  ])).values()]
   const chartPath = chartValues.map((value, index) => {
-    const x = 28 + index / Math.max(chartValues.length - 1, 1) * 544
-    const y = 174 - value / chartMaximum * 150
+    const x = 76 + index / Math.max(chartValues.length - 1, 1) * 500
+    const y = chartY(BigInt(Math.round(value)))
     return `${index === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`
   }).join(' ')
   const [currentYear, currentMonth] = todayLocal().slice(0, 7).split('-').map(Number)
+  const nextMonthDate = new Date(Date.UTC(currentYear, currentMonth, 1))
+  const nextMonth = nextMonthDate.toISOString().slice(0, 7)
+  const nextMonthContribution = plannedSIPForMonth(portfolio, nextMonth)
+  const nextMonthFundPlans = activeFunds.map((fund) => ({
+    fund,
+    amount: (portfolio?.schedule_end_month && nextMonth > portfolio.schedule_end_month)
+      || fund.skipped_months?.includes(nextMonth)
+      ? 0n : BigInt(fund.monthly_amount_paise ?? 0),
+  }))
+  const weightedNextMonthReturn = nextMonthFundPlans.reduce((result, { fund, amount }) => amount > 0n
+    ? {
+        amount: result.amount + amount,
+        rate: result.rate + Number(amount) * (fund.annual_growth_percent ?? 0),
+      }
+    : result, { amount: 0n, rate: 0 })
+  const averageNextMonthReturn = weightedNextMonthReturn.amount > 0n
+    ? weightedNextMonthReturn.rate / Number(weightedNextMonthReturn.amount)
+    : null
   const nextMonthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(Date.UTC(currentYear, currentMonth, 1)))
+    .format(nextMonthDate)
   const thisMonth = todayLocal().slice(0, 7)
+  const allActiveFundsSkipped = activeFunds.length > 0
+    && activeFunds.every((fund) => fund.skipped_months?.includes(thisMonth))
   const thisMonthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(`${thisMonth}-01T00:00:00Z`))
-  const projectionAssumptionLabel = `Assumptions: ${projectionGrowthDraft}% current portfolio growth · monthly SIP and fund growth`
-
-  async function setFundSkipped(fund: EquityFund, skipped: boolean) {
+  async function setAllFundsSkipped(skipped: boolean) {
     if (!portfolio || busy) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const saved = await equitySipRepository.setFundSkippedMonth(fund.id, thisMonth, skipped, portfolio)
+      const saved = await equitySipRepository.setAllFundsSkippedMonth(thisMonth, skipped, portfolio)
       setPortfolio(saved)
-      setNotice(`${fund.name} SIP ${skipped ? 'skipped' : 'restored'} for ${thisMonthLabel}.`)
+      setDialog(null)
+      setNotice(skipped
+        ? `${thisMonthLabel} SIP marked as ₹0 in Monthly Outlook.`
+        : `${thisMonthLabel} SIP restored in Monthly Outlook.`)
     } catch (reason) {
-      setError(`Could not update SIP skip. ${errorMessage(reason)}`)
+      setError(`Could not update this month’s SIP plan. ${errorMessage(reason)}`)
     } finally {
       setBusy(false)
     }
@@ -314,7 +323,6 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
       <div className="welcome">
         <div className="page-heading-content">
           <div className="page-heading"><h1 id="equity-title">SIP</h1></div>
-          <p>Track your portfolio, fund-wise SIP plans, and actual contributions.</p>
         </div>
       </div>
       {notice && !dialog && <p className="notice" role="status">{notice}</p>}
@@ -323,219 +331,288 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         <p className="error" role="alert">{loadError}</p>
         <button className="text-button" onClick={() => { setLoading(true); setLoadError(''); void load() }}>Retry loading</button>
       </> : viewMode === 'estimate' ? <>
-        <section className="card equity-panel" aria-labelledby="portfolio-estimate-title">
-          <div className="equity-estimate-heading">
-            <div>
-              <h2 id="portfolio-estimate-title">Portfolio estimation</h2>
-              <p>Five-year monthly estimate based on your current portfolio and SIP plans.</p>
+        <section className="card loan-detail loan-selected-detail equity-estimate-detail" aria-labelledby="portfolio-estimate-title">
+          <div className="section-heading equity-estimate-heading">
+            <div className="loan-detail-title">
+              <button className="secondary loan-back-button" aria-label="Back to SIP" onClick={() => setViewMode('portfolio')}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
+              </button>
+              <span className="loan-detail-divider" aria-hidden="true">|</span>
+              <div className="equity-estimate-heading-copy">
+                <h2 id="portfolio-estimate-title">Projections for next 5yrs</h2>
+              </div>
             </div>
-            <button className="secondary" onClick={() => setViewMode('portfolio')}>Back to SIP</button>
           </div>
-          <button className="secondary equity-assumption-toggle" aria-expanded={showProjectionAssumptions}
-            onClick={() => setShowProjectionAssumptions((shown) => !shown)}>
-            {projectionAssumptionLabel}
-          </button>
-          {showProjectionAssumptions && <section className="equity-assumptions" aria-label="Portfolio projection assumptions">
-            <p className="form-note">These assumptions are loaded from Current portfolio settings. Changes here update the saved monthly SIP plan and projection rates.</p>
-            <div className="equity-assumption-portfolio">
-              <label htmlFor="projection-portfolio-growth">Current portfolio annual growth (%)</label>
-              <input id="projection-portfolio-growth" type="number" min="-100" max="100" step="0.1"
-                value={projectionGrowthDraft} disabled={busy}
-                onChange={(event) => setProjectionGrowthDraft(event.target.value)} />
-            </div>
-            {!projectionFundDrafts.length ? <p>No funds are configured. Add funds in Current portfolio settings.</p>
-              : <div className="equity-assumption-funds">
-                {projectionFundDrafts.map((draft) => {
-                  const fund = portfolio?.funds.find((item) => item.id === draft.id)
-                  if (!fund) return null
-                  return <div className="equity-assumption-row" key={draft.id}>
-                    <strong>{fund.name}</strong>
-                    <div>
-                      <label htmlFor={`projection-monthly-${draft.id}`}>Monthly SIP (INR)</label>
-                      <AmountInput id={`projection-monthly-${draft.id}`} inputMode="decimal"
-                        value={draft.monthlyAmount} disabled={busy} placeholder="No regular SIP"
-                        onChange={(event) => setProjectionFundDrafts((current) => current.map((item) =>
-                          item.id === draft.id ? { ...item, monthlyAmount: event.target.value } : item))} />
-                      <small className="loan-muted">₹0 to ₹5,00,000</small>
-                    </div>
-                    <div>
-                      <label htmlFor={`projection-growth-${draft.id}`}>Annual growth (%)</label>
-                      <input id={`projection-growth-${draft.id}`} type="number" min="-100" max="100" step="0.1"
-                        value={draft.growthRate} disabled={busy}
-                        onChange={(event) => setProjectionFundDrafts((current) => current.map((item) =>
-                          item.id === draft.id ? { ...item, growthRate: event.target.value } : item))} />
-                    </div>
+          <section className="equity-estimate-metrics" aria-label="Projection assumptions and estimate">
+            <article className="equity-estimate-metric equity-estimate-portfolio">
+              <div className="equity-estimate-primary-row">
+                <div className="equity-estimate-current">
+                  <span className="equity-estimate-metric-label">Portfolio value</span>
+                  <div className="equity-estimate-metric-values">
+                    <strong>{currentPortfolioValue === null ? 'Not entered' : formatCompactRupees(currentPortfolioValue)}</strong>
+                    <span className="equity-estimate-metric-divider" aria-hidden="true" />
+                    <strong>{portfolioExpectedReturn === null
+                      ? '—' : `${portfolioExpectedReturn.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`}</strong>
                   </div>
-                })}
-              </div>}
-            {error && <p className="error" role="alert">{error}</p>}
-            <button className="primary" disabled={!portfolio || busy} onClick={() => void saveProjectionAssumptions()}>
-              {busy ? 'Saving assumptions...' : 'Save projection assumptions'}
-            </button>
-          </section>}
-          <div className="equity-estimate-summary">
-            <span>Current portfolio</span>
-            <strong>{currentPortfolioValue === null ? 'Not entered' : formatCompactRupees(currentPortfolioValue)}</strong>
-            <span>Estimated value in 5 years</span>
-            <strong>{formatCompactRupees(estimatePoints[estimatePoints.length - 1]?.value ?? 0n)}</strong>
+                </div>
+                <div className="equity-estimate-five-year">
+                  <span className="equity-estimate-metric-label">5-year estimate</span>
+                  <strong>{formatCompactRupees(estimatePoints[estimatePoints.length - 1]?.value ?? 0n)}</strong>
+                </div>
+              </div>
+              <div className="equity-estimate-sip-assumptions">
+                <span>SIP assumptions</span>
+                <strong>{averageNextMonthReturn === null
+                  ? '—' : `${averageNextMonthReturn.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`}</strong>
+                <span aria-hidden="true">|</span>
+                <strong>{formatCompactRupees(nextMonthContribution)}</strong>
+              </div>
+            </article>
+          </section>
+          <div className="equity-estimate-content">
+            <section className="equity-estimate-chart-panel" aria-labelledby="equity-estimate-chart-title">
+              <h3 id="equity-estimate-chart-title">Projection</h3>
+              <div className="equity-estimate-chart">
+                <svg viewBox="0 0 600 220" role="img" aria-label="Portfolio value projection by year">
+                  {yearlyAxisPoints.map(({ year, point }) => {
+                    const y = chartY(point.value)
+                    return <g className="equity-estimate-y-tick" data-year={year}
+                      data-value={point.value.toString()} data-y={y} key={`${year}:${point.value}`}>
+                      <line className="equity-estimate-y-grid" x1="76" y1={y} x2="576" y2={y} />
+                      <text className="equity-estimate-y-label" x="68" y={y + 4} textAnchor="end">
+                        {formatCompactRupees(point.value)}
+                      </text>
+                    </g>
+                  })}
+                  <line className="equity-estimate-y-axis" x1="76" y1="24" x2="76" y2="174" />
+                  <path d={chartPath} />
+                  {yearlyEstimatePoints.map(({ year, point }) => {
+                    const x = 76 + year / 5 * 500
+                    return <g key={`${year}:${point.value}`}>
+                      <circle className="equity-estimate-year-point" data-year={year}
+                        data-value={point.value.toString()} cx={x} cy={chartY(point.value)} r="3" />
+                      <text x={x} y="202" textAnchor={year === 0 ? 'start' : year === 5 ? 'end' : 'middle'}>
+                        {year === 0 ? 'Now' : `${year}y`}
+                      </text>
+                    </g>
+                  })}
+                </svg>
+              </div>
+            </section>
+            <section className="equity-future-sips" aria-labelledby="equity-future-sips-title">
+              <div className="equity-future-sips-heading">
+                <h3 id="equity-future-sips-title">Future SIP plan</h3>
+                <span>{nextMonthLabel}</span>
+              </div>
+              <div className="equity-future-sips-total equity-future-sips-next-total">
+                <span>Planned for next month</span>
+                <strong>{formatCompactRupees(nextMonthContribution)}</strong>
+              </div>
+              <div className="equity-future-sip-list">
+                {nextMonthFundPlans.length ? nextMonthFundPlans.map(({ fund, amount }) => (
+                  <div className="equity-future-sip-row" key={fund.id}>
+                    <strong>{fund.name}</strong>
+                    <span>{formatCompactRupees(amount)}</span>
+                    <span>{fund.annual_growth_percent ?? 0}% return</span>
+                  </div>
+                )) : <p className="loan-muted">No regular SIP funds are set up.</p>}
+              </div>
+              <div className="equity-future-sips-total">
+                <span>SIP contributions over 5 years</span>
+                <strong>{formatCompactRupees(projectedContributions)}</strong>
+              </div>
+              <p className="form-note">Each future SIP is added at month-end and compounds at that fund’s expected return. The current portfolio compounds at its average expected return.</p>
+            </section>
           </div>
-          <div className="equity-estimate-chart">
-            <svg viewBox="0 0 600 220" role="img" aria-label="Projected portfolio value over the next five years">
-              <line x1="28" y1="174" x2="572" y2="174" />
-              <line x1="28" y1="24" x2="28" y2="174" />
-              <text x="32" y="18">{formatCompactRupees(BigInt(Math.round(Math.max(...chartValues, 0))))}</text>
-              <text x="32" y="168">{formatCompactRupees(0n)}</text>
-              <path d={chartPath} />
-              {[0, 12, 24, 36, 48, 60].map((month) => {
-                const point = estimatePoints[month]
-                const x = 28 + month / 60 * 544
-                return <g key={month}>
-                  <circle cx={x} cy={174 - Number(point.value) / chartMaximum * 150} r="3" />
-                  <text x={x} y="202" textAnchor={month === 0 ? 'start' : month === 60 ? 'end' : 'middle'}>
-                    {month === 0 ? 'Now' : `${month / 12}y`}
-                  </text>
-                </g>
-              })}
-            </svg>
-          </div>
-          <p className="form-note">Estimates compound monthly. Planned contributions are added at month end; future SIPs are not recorded transactions. Actual returns may differ.</p>
         </section>
       </> : <>
-        <section className="card equity-panel" aria-labelledby="equity-portfolio-heading">
-          <div className="equity-section-heading">
-            <h2 id="equity-portfolio-heading">Equity portfolio</h2>
-            <button className="secondary" onClick={openEstimation}>Portfolio estimation</button>
-          </div>
-          <div className="equity-primary-actions">
-            <div className="equity-sip-actions">
-              <button className="primary" disabled={!activeFunds.length} onClick={() => openRecord()}>
-                Record SIP now
+        <div className="equity-overview-grid">
+          <RecordTile className="equity-portfolio-record-tile" title="Portfolio"
+            amountLabel="Estimated portfolio value"
+            amount={`${currentPortfolioValue === null ? 'Not entered' : formatCompactRupees(currentPortfolioValue)}\u00a0\u00a0|\u00a0\u00a0${
+              portfolioExpectedReturn === null
+                ? '—' : `${portfolioExpectedReturn.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`}`}
+            amountAction={<button type="button" className="equity-current-value-edit"
+              aria-label="Edit current portfolio" title="Edit current portfolio" onClick={openValuation}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+            </button>}
+            metadata={<div className="equity-portfolio-metadata">
+              <div className="record-tile-metadata-item"><span>Last portfolio update:</span>
+                <strong>{portfolio?.valuation_date ? formatDate(portfolio.valuation_date) : 'Not entered'}</strong></div>
+              <button type="button" className="secondary equity-projections-button"
+                aria-label="Projected portfolio" title="Projected portfolio" onClick={openEstimation}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 19h18M5 15l4-5 4 3 6-8" />
+                </svg>
+                <span>Projection</span>
               </button>
-              <button className="secondary equity-skip-button" disabled={!activeFunds.length}
-                aria-haspopup="dialog" onClick={() => {
-                  setError('')
-                  setNotice('')
-                  setDialog('skip')
-                }}>
-                Skip this month’s SIP
-              </button>
-            </div>
-            <button className="secondary equity-settings-button" onClick={openSettings}>
-              <span aria-hidden="true">↻</span> Current portfolio
-            </button>
-          </div>
-          <div className="summary-grid equity-summary-grid" aria-label="SIP summary">
-            <article className="summary-card">
-              <p>Current portfolio</p>
-              <strong>{currentPortfolioValue === null ? 'Not entered' : formatCompactRupees(currentPortfolioValue)}</strong>
-              <span>{portfolio?.valuation_date
-                ? `Recorded value ${formatCompactRupees(portfolio.current_value_paise ?? 0)} as of ${formatDate(portfolio.valuation_date)} plus SIPs since; future SIPs excluded`
-                : 'Enter the portfolio value and its as-of date in settings'}</span>
-            </article>
-            <button className="summary-card equity-clickable-tile" onClick={() => { setError(''); setDialog('planned') }}>
-              <p>Planned SIP for {nextMonthLabel}</p>
-              <strong>{formatCompactRupees(nextMonthContribution)}</strong>
-              <span>View planned fund breakdown</span>
-            </button>
-          </div>
-          <div className="equity-contributed-highlight">
-            <strong>Total contributed via SIP (all time): {formatCompactRupees(totalContributed)}</strong>
-            <span>Across all recorded SIPs since tracking began</span>
-            <span className="equity-sip-streak">Longest consecutive SIP run: {longestSIPStreak} {longestSIPStreak === 1 ? 'month' : 'months'}</span>
-          </div>
-        </section>
-
-        <section className="card equity-panel" aria-labelledby="equity-history-title">
-          <h2 id="equity-history-title">SIP history — past 12 months</h2>
-          {!recentContributions.length ? <p>No detailed SIP history recorded in the past 12 months.</p> : <div className="equity-history">
-            {recentContributions.map((contribution) => (
-              <article className="equity-history-row" key={contribution.id}>
-                <div>
-                  <strong>{formatCompactRupees(contribution.amount_paise)}</strong>
-                  <span>{formatDate(contribution.date)}</span>
+            </div>} />
+          <section className="record-tile equity-sip-plan-tile" aria-labelledby="equity-sip-plan-title">
+            <header className="equity-sip-plan-header">
+              <div>
+                <div className="equity-sip-plan-title-row">
+                  <h2 id="equity-sip-plan-title">SIP Plan</h2>
+                  <div className="equity-sip-plan-actions">
+                    <button type="button" className="secondary equity-skip-button" disabled={!activeFunds.length || busy}
+                      aria-label={allActiveFundsSkipped ? 'Restore' : 'Skip'}
+                      aria-haspopup="dialog" onClick={() => {
+                        setError('')
+                        setNotice('')
+                        setDialog('skip')
+                      }}>{allActiveFundsSkipped ? 'Restore' : 'Skip'}</button>
+                    <button type="button" className="equity-plan-edit" aria-label="Edit SIP plan"
+                      title="Edit SIP plan" onClick={openPlanSettings}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" />
+                      </svg>
+                      <span>Edit</span>
+                    </button>
+                    <button type="button" className="primary record-pay-button" disabled={!activeFunds.length || busy}
+                      aria-label="Pay" onClick={() => openRecord()}>Pay</button>
+                  </div>
                 </div>
-                <div className="equity-actions">
-                  <button className="text-button equity-history-edit" disabled={busy}
+                <span>For {nextMonthLabel}</span>
+              </div>
+              <div className="equity-sip-plan-summary">
+                <span>Avg. return</span>
+                <strong>{averageNextMonthReturn === null ? '—' : `${averageNextMonthReturn.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`}</strong>
+                <span className="equity-sip-plan-summary-divider" aria-hidden="true">|</span>
+                <span>Total amount of month</span>
+                <strong>{formatCompactRupees(nextMonthContribution)}</strong>
+              </div>
+            </header>
+            {!nextMonthFundPlans.length ? <p className="loan-muted">No regular SIP funds are set up.</p>
+              : <div className="equity-sip-plan-list">
+                <div className="equity-sip-plan-row equity-sip-plan-labels" aria-hidden="true">
+                  <span>Fund name</span><span>Amount</span><span>Return %</span>
+                </div>
+                {nextMonthFundPlans.map(({ fund, amount }) => (
+                  <div className="equity-sip-plan-row" key={fund.id}>
+                    <strong>{fund.name}</strong>
+                    <span>{formatCompactRupees(amount)}</span>
+                    <span>{(fund.annual_growth_percent ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%</span>
+                  </div>
+                ))}
+              </div>
+            }
+          </section>
+        </div>
+        <div className="equity-contributed-highlight">
+          <strong>Total contributed via SIP (all time): {formatCompactRupees(totalContributed)}</strong>
+          <span>Across all recorded SIPs since tracking began</span>
+          <span className="equity-sip-streak">Longest consecutive SIP run: {longestSIPStreak} {longestSIPStreak === 1 ? 'month' : 'months'}</span>
+        </div>
+        <section className="card equity-panel" aria-labelledby="equity-history-title" role="region">
+          <div className="section-heading"><h2 id="equity-history-title">Monthly SIP History</h2></div>
+          {!recentContributions.length ? <p className="loan-muted">No SIP payments recorded in the past 12 months.</p> : <ul className="loan-entry-list equity-history-list">
+            {recentContributions.map((contribution) => (
+              <li key={contribution.id}>
+                <div className="loan-payment-header">
+                  <div className="loan-payment-primary">
+                    <span className="loan-payment-mark" aria-hidden="true">↗</span>
+                    <time dateTime={contribution.date}>{formatDate(contribution.date)}</time>
+                    <span className="loan-payment-separator" aria-hidden="true">|</span>
+                    <span className="loan-payment-amount">{formatLoanMoney(contribution.amount_paise)}</span>
+                  </div>
+                  <div className="loan-actions">
+                  <button className="text-button p2p-icon-button" disabled={busy}
                     aria-label={`Edit SIP contribution from ${formatDate(contribution.date)}`}
                     title="Edit SIP" onClick={() => openRecord(contribution)}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
                   </button>
-                  <button className="text-button danger equity-history-delete" disabled={busy}
+                  <button className="text-button danger p2p-icon-button" disabled={busy}
                     title="Delete SIP"
                     aria-label={`Delete SIP contribution from ${formatDate(contribution.date)}`} onClick={() => {
                       setRemoving(contribution); setError(''); setDialog('removeContribution')
                     }}>
-                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m2.5 2v4.5m3-4.5v4.5" /></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v7m4-7v7" /></svg>
                   </button>
                 </div>
-              </article>
+                </div>
+              </li>
             ))}
-          </div>}
+          </ul>}
         </section>
       </>}
 
-      {dialog === 'settings' && <LoanDialog title="Current portfolio settings" busy={busy} onCancel={() => { setDialog(null); setFundToDelete(null) }}>
-        <form className="equity-form" onSubmit={(event) => void savePortfolio(event)} noValidate>
+      {dialog === 'valuation' && <LoanDialog title="Update latest portfolio value" busy={busy} onCancel={() => setDialog(null)}>
+        <form className="equity-form" onSubmit={(event) => void saveValuation(event)} noValidate>
           <fieldset disabled={busy}>
             <div className="equity-fields">
               <div>
-                <label htmlFor="equity-current-value">Portfolio value at valuation date (INR)</label>
+                <label htmlFor="equity-current-value">Portfolio valuation (INR)</label>
                 <AmountInput id="equity-current-value" inputMode="decimal" value={currentValue}
                   onChange={(event) => setCurrentValue(event.target.value)} placeholder="Optional" />
               </div>
               <div>
-                <label htmlFor="equity-valuation-date">Value as of</label>
+                <label htmlFor="equity-valuation-date">Date</label>
                 <input id="equity-valuation-date" type="date" min="1000-01-01" max={todayLocal()}
                   value={valuationDate} onChange={(event) => setValuationDate(event.target.value)} />
               </div>
               <div>
-                <label htmlFor="equity-schedule-end">Optional schedule end month</label>
-                <input id="equity-schedule-end" type="month" min="1000-01" max="9999-12"
-                  value={scheduleEndMonth} onChange={(event) => setScheduleEndMonth(event.target.value)} />
+                <label htmlFor="equity-portfolio-return">Expected return (%)</label>
+                <input id="equity-portfolio-return" type="number" min="-100" max="100" step="0.1"
+                  value={projectionGrowthDraft} onChange={(event) => setProjectionGrowthDraft(event.target.value)} />
               </div>
-            </div>
-            <div className="equity-fund-settings">
-              <div className="section-heading">
-                <h3>SIP Funds</h3>
-                <button className="primary" type="button" onClick={addFund}>Add fund</button>
-              </div>
-              {!fundDrafts.length && <p>No funds yet. Add a fund and optionally set its monthly SIP amount.</p>}
-              {fundDrafts.map((fund, index) => (
-                <div className="equity-fund-row" key={fund.id}>
-                  <div>
-                    <label htmlFor={`equity-fund-name-${fund.id}`}>Fund name {index + 1}</label>
-                    <input id={`equity-fund-name-${fund.id}`} value={fund.name} maxLength={80} required
-                      onChange={(event) => setFundDrafts((current) => current.map((item) =>
-                        item.id === fund.id ? { ...item, name: event.target.value } : item))} />
-                  </div>
-                  <div>
-                    <label htmlFor={`equity-fund-sip-${fund.id}`}>Monthly SIP (INR)</label>
-                    <AmountInput id={`equity-fund-sip-${fund.id}`} inputMode="decimal" value={fund.monthlyAmount}
-                      onChange={(event) => setFundDrafts((current) => current.map((item) =>
-                        item.id === fund.id ? { ...item, monthlyAmount: event.target.value } : item))}
-                      placeholder="No regular SIP" />
-                  </div>
-                  {portfolio?.funds.some((item) => item.id === fund.id) && <button className="equity-icon-button danger" type="button"
-                    aria-label={`Delete fund ${fund.name}`} title="Delete fund" disabled={busy} onClick={() => setFundToDelete(fund.id)}>
-                    <svg className="equity-trash-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m2.5 2v4.5m3-4.5v4.5" /></svg>
-                  </button>}
-                  {!portfolio?.funds.some((item) => item.id === fund.id) && <button className="text-button danger" type="button"
-                    disabled={busy} onClick={() => setFundDrafts((current) => current.filter((item) => item.id !== fund.id))}>
-                    Remove
-                  </button>}
-                  {fundToDelete === fund.id && <div className="equity-fund-confirm">
-                    <p>This removes {fund.name || 'this fund'} from settings and its fund-level history detail. Recorded SIP totals remain unchanged.</p>
-                    <button className="delete-button" type="button" disabled={busy} onClick={() => void deleteFund()}>
-                      {busy ? 'Deleting...' : 'Confirm permanent deletion'}
-                    </button>
-                    <button className="text-button" type="button" disabled={busy} onClick={() => setFundToDelete(null)}>Cancel</button>
-                  </div>}
-                </div>
-              ))}
             </div>
             {error && <p className="error" role="alert">{error}</p>}
-            <button className="primary full-width" type="submit">{busy ? 'Saving...' : 'Update current portfolio'}</button>
-            <p className="form-note">Recorded portfolio values and planned contributions are tracked separately from expenses. Projection assumptions are edited in Portfolio estimation.</p>
+            <button className="primary full-width" type="submit">{busy ? 'Updating...' : 'Update'}</button>
+          </fieldset>
+        </form>
+      </LoanDialog>}
+
+      {dialog === 'plan' && <LoanDialog title="SIP Plan" busy={busy} className="equity-plan-dialog"
+        onCancel={() => { setDialog(null); setFundToDelete(null) }}>
+        <form className="equity-form" onSubmit={(event) => void savePlan(event)} noValidate>
+          <fieldset disabled={busy}>
+            <div className="equity-fund-settings">
+              <div className="equity-fund-table">
+                <div className="equity-fund-row equity-fund-row-header">
+                  <span aria-hidden="true">Funds</span><span aria-hidden="true">SIP Amount</span>
+                  <span aria-hidden="true">Returns %</span>
+                  <button className="equity-add-fund" type="button" aria-label="Add fund" title="Add fund" onClick={addFund}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
+                </div>
+                {!fundDrafts.length && <p className="loan-muted">No funds yet. Add a fund to start a plan.</p>}
+                {fundDrafts.map((fund, index) => (
+                  <div className="equity-fund-row" key={fund.id}>
+                    <input id={`equity-fund-name-${fund.id}`} aria-label={`Fund name ${index + 1}`}
+                      value={fund.name} maxLength={80} required
+                      onChange={(event) => setFundDrafts((current) => current.map((item) =>
+                        item.id === fund.id ? { ...item, name: event.target.value } : item))} />
+                    <AmountInput id={`equity-fund-sip-${fund.id}`} aria-label="SIP amount"
+                      inputMode="decimal" value={fund.monthlyAmount}
+                      onChange={(event) => setFundDrafts((current) => current.map((item) =>
+                        item.id === fund.id ? { ...item, monthlyAmount: event.target.value } : item))}
+                      placeholder="Optional" />
+                    <input id={`equity-fund-return-${fund.id}`} aria-label="Returns (%)"
+                      type="number" min="-100" max="100" step="0.1" value={fund.growthRate}
+                      onChange={(event) => setFundDrafts((current) => current.map((item) =>
+                        item.id === fund.id ? { ...item, growthRate: event.target.value } : item))} />
+                    {portfolio?.funds.some((item) => item.id === fund.id) && <button className="equity-icon-button danger" type="button"
+                      aria-label={`Delete fund ${fund.name}`} title="Delete fund" disabled={busy} onClick={() => setFundToDelete(fund.id)}>
+                      <svg className="equity-trash-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m2.5 2v4.5m3-4.5v4.5" /></svg>
+                    </button>}
+                    {!portfolio?.funds.some((item) => item.id === fund.id) && <button className="equity-icon-button danger" type="button"
+                      aria-label={`Remove fund ${fund.name || index + 1}`} title="Remove fund"
+                      disabled={busy} onClick={() => setFundDrafts((current) => current.filter((item) => item.id !== fund.id))}>
+                      <svg className="equity-trash-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m2 0-.6 9H4.6L4 4m2.5 2v4.5m3-4.5v4.5" /></svg>
+                    </button>}
+                    {fundToDelete === fund.id && <div className="equity-fund-confirm">
+                      <p>This removes {fund.name || 'this fund'} from settings and its fund-level history detail. Recorded SIP totals remain unchanged.</p>
+                      <button className="delete-button" type="button" disabled={busy} onClick={() => void deleteFund()}>
+                        {busy ? 'Deleting...' : 'Confirm permanent deletion'}
+                      </button>
+                      <button className="text-button" type="button" disabled={busy} onClick={() => setFundToDelete(null)}>Cancel</button>
+                    </div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            <button className="primary full-width" type="submit">{busy ? 'Saving...' : 'Update SIP plan'}</button>
+            <p className="form-note">Portfolio valuation is updated separately. Expected return assumptions are edited in Portfolio estimation.</p>
           </fieldset>
         </form>
       </LoanDialog>}
@@ -560,7 +637,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
                   </div>
                 </div>
               ))}
-              {!Object.keys(recordAmounts).length && <p>No eligible SIP funds. Add a monthly SIP plan in Current portfolio settings first.</p>}
+              {!Object.keys(recordAmounts).length && <p>No eligible SIP funds. Add a monthly SIP plan first.</p>}
             </div>
             {error && <p className="error" role="alert">{error}</p>}
             <button className="primary full-width" type="submit">{busy ? 'Saving...' : editing ? 'Save changes' : 'Save SIP contribution'}</button>
@@ -568,32 +645,19 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         </form>
       </LoanDialog>}
 
-      {dialog === 'planned' && <LoanDialog title={`Planned SIP for ${nextMonthLabel}`} busy={false} onCancel={() => setDialog(null)}>
-        <p className="loan-muted">Planned amounts come from Current portfolio settings. This is a projection, not an actual contribution.</p>
-        {!activeFunds.length ? <p>No regular SIP funds are set up yet.</p> : <div className="equity-breakdown">
-          {activeFunds.map((fund) => <div key={fund.id}><span>{fund.name}</span><strong>{formatCompactRupees(fund.monthly_amount_paise ?? 0)}</strong></div>)}
-          <div className="equity-breakdown-total"><span>Total planned</span><strong>{formatCompactRupees(nextMonthContribution)}</strong></div>
-        </div>}
-      </LoanDialog>}
-
-      {dialog === 'skip' && <LoanDialog title={`Skip a SIP for ${thisMonthLabel}`} busy={busy} onCancel={() => setDialog(null)}>
-        <p className="loan-muted">A skipped fund will no longer count as pending for this month. Future months are unchanged.</p>
-        {notice && <p className="notice" role="status">{notice}</p>}
+      {dialog === 'skip' && <LoanDialog title={allActiveFundsSkipped
+        ? `Restore SIP for ${thisMonthLabel}?` : `Skip SIP for ${thisMonthLabel}?`} busy={busy} onCancel={() => setDialog(null)}>
+        <p className="loan-muted">{allActiveFundsSkipped
+          ? 'Restore this month’s planned SIP amount in Monthly Outlook?'
+          : `This marks the entire ${thisMonthLabel} SIP plan as ₹0 in Monthly Outlook. No SIP contribution will be recorded. Future months are unchanged.`}</p>
         {error && <p className="error" role="alert">{error}</p>}
-        {!activeFunds.length ? <p>No regular SIP funds are set up.</p> : <div className="equity-breakdown">
-          {activeFunds.map((fund) => {
-            const skipped = fund.skipped_months?.includes(thisMonth) ?? false
-            return <div key={fund.id}>
-              <span>{fund.name} · {formatCompactRupees(fund.monthly_amount_paise ?? 0)}
-                {skipped && <strong> · Skipped this month</strong>}
-              </span>
-              <button className={skipped ? 'secondary' : 'text-button'} disabled={busy}
-                onClick={() => void setFundSkipped(fund, !skipped)}>
-                {skipped ? 'Undo skip' : 'Skip'}
-              </button>
-            </div>
-          })}
-        </div>}
+        <div className="equity-actions">
+          <button className="primary" disabled={!activeFunds.length || busy}
+            onClick={() => void setAllFundsSkipped(!allActiveFundsSkipped)}>
+            {busy ? 'Saving...' : allActiveFundsSkipped ? 'Restore SIP plan' : 'Confirm skip · mark ₹0'}
+          </button>
+          <button className="secondary" disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
+        </div>
       </LoanDialog>}
 
       {dialog === 'removeContribution' && removing && <LoanDialog title="Delete this SIP contribution?" busy={busy}

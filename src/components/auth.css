@@ -18,6 +18,12 @@
 .account-dialog-heading h2 { margin: 0; }
 .account-dialog > p { margin: 14px 22px; font-size: .88rem; }
 .account-private-note { color: #637067; font-size: .78rem !important; }
+.account-delete-data { margin: 22px; padding-top: 16px; border-top: 1px solid #e4e9e1; }
+.account-delete-data h3 { margin: 0 0 8px; font-size: 1rem; }
+.account-delete-data > p, .account-delete-data form > p { margin: 10px 0; font-size: .84rem; }
+.account-delete-data form { display: grid; gap: 8px; }
+.account-delete-data input { width: min(100%, 320px); min-height: 42px; padding: 8px; }
+.account-delete-data .invite-admin-actions { margin-bottom: 0; }
 .account-dialog .invite-admin, .account-dialog .sync-setup { max-width: none; padding: 10px 22px 22px; }
 .account-sync-dialog { width: min(900px, calc(100% - 28px)); }
 .account-sync-dialog .sync-setup { padding-top: 4px; }
@@ -38,10 +44,10 @@
 }
 .invite-admin { max-width: 1152px; margin: auto; padding: 12px 16px; overflow-wrap: anywhere; }
 .invite-admin:empty { display: none; }
+.invite-admin-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .invite-admin form { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.invite-admin .storage-note { margin: 12px 0; }
 .invite-admin input { min-width: 0; max-width: 100%; }
-.invite-admin ul { list-style: none; padding: 0; }
-.invite-admin li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; }
 .sync-setup { max-width: 1152px; margin: auto; padding: 12px 16px; overflow-wrap: anywhere; }
 .sync-setup input[type="file"] { display: block; max-width: 100%; margin: 8px 0; }
 .sync-setup fieldset { margin: 16px 0; border: 1px solid #dfe4db; border-radius: 8px; }

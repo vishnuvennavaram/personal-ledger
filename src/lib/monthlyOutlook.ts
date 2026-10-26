@@ -44,10 +44,6 @@ export function monthlyOutlookTrends(data: OutlookData, month: string, today = t
 export function defaultOutlookMonth(data: OutlookData, today = todayLocal()): string {
   if (!isValidDate(today)) throw new Error('Choose a valid outlook calculation date.')
   const month = today.slice(0, 7)
-  const reminderEnd = new Date(Math.min(Date.parse(`${today}T00:00:00Z`) + 60 * 86400000,
-    Date.parse('9999-12-31T00:00:00Z'))).toISOString().slice(0, 10)
-  const nextInsurance = data.insurance.filter((row) => row.date >= today && row.date <= reminderEnd)
-    .sort((a, b) => a.date.localeCompare(b.date))[0]
   const knownUnpaid = [...data.home, ...data.personal].some((row) => row.date.startsWith(month) && row.date > today)
     || data.insurance.some((row) => row.date.startsWith(month))
     || data.loans.filter((loan) => loan.direction === 'borrowed')
@@ -58,7 +54,6 @@ export function defaultOutlookMonth(data: OutlookData, today = todayLocal()): st
     && row.transaction_date.startsWith(month)).reduce((sum, row) => sum + BigInt(row.amount_paise), 0n)
   const plannedSip = plannedSIPForMonth(data.portfolio, month)
   const undatedUnpaid = actualSip < plannedSip || actualCards < cardMonthlyAverage(data.cards, month).average
-  if (nextInsurance && !knownUnpaid) return nextInsurance.date.slice(0, 7)
   return knownUnpaid || (Number(today.slice(8)) <= 7 && undatedUnpaid) ? month : cardMonthOffset(month, 1)
 }
 

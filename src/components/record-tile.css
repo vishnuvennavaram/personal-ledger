@@ -4,7 +4,10 @@
 .record-tile-title-group { display: flex; flex: 1; align-items: flex-start; gap: 8px; min-width: 0; }
 .record-tile-heading { display: flex; flex: 1; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; min-width: 0; }
 .record-tile-heading h2, .record-tile-title strong { margin: 0; overflow-wrap: anywhere; color: #263b30; font-size: 1.02rem; font-weight: 750; line-height: 1.25; }
-.record-tile-title { min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; }
+.record-tile-title { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; }
+.record-tile-title:hover .record-tile-open-hint, .record-tile-title:focus-visible .record-tile-open-hint { text-decoration: underline; }
+.record-tile-open-hint { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: 0 0 auto; border-radius: 50%; background: #edf4ef; color: var(--accent); }
+.record-tile-open-hint svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .record-tile-subtitle { color: #7a847d; font-size: .7rem; }
 .record-tile-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 6px; }
 .record-tile-metadata { display: flex; flex-wrap: wrap; gap: 3px 8px; color: #7a847d; font-size: .7rem; line-height: 1.35; }
@@ -13,6 +16,7 @@
 .record-tile-metadata-item span { color: inherit; }
 .record-tile-metadata-item strong { overflow-wrap: anywhere; color: #647168; font-size: inherit; font-weight: 500; }
 .record-tile-amount { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: baseline; column-gap: 6px; padding: 9px 11px; border: 1px solid #dce9df; border-radius: 9px; background: #f0f6f1; }
+.record-tile-amount.has-action { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
 .record-tile-amount span { color: #56665c; font-size: .78rem; line-height: 1; }
 .record-tile-amount strong { padding-left: 9px; color: var(--accent); font-size: 1rem; font-variant-numeric: tabular-nums; }
 .record-tile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

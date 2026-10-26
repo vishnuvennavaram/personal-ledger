@@ -133,6 +133,28 @@ export function calculateCurrentPortfolioValue(
   BigInt(portfolio.current_value_paise))
 }
 
+export function calculatePortfolioExpectedReturn(
+  portfolio: EquityPortfolio | EquityPortfolioInput | null,
+  contributions: EquityContribution[],
+): number | null {
+  if (portfolio?.current_value_paise == null || !portfolio.valuation_date) return null
+  const growthByFund = new Map(portfolio.funds.map((fund) => [fund.id, fund.annual_growth_percent ?? 0]))
+  let totalValue = BigInt(portfolio.current_value_paise)
+  let weightedReturn = Number(totalValue) * (portfolio.annual_growth_percent ?? 0)
+  for (const contribution of contributions) {
+    if (contribution.date <= portfolio.valuation_date || contribution.amount_paise <= 0) continue
+    const allocations = contribution.allocations.length
+      ? contribution.allocations
+      : [{ fundId: '', amount_paise: contribution.amount_paise }]
+    for (const allocation of allocations) {
+      const amount = BigInt(allocation.amount_paise)
+      totalValue += amount
+      weightedReturn += Number(amount) * (growthByFund.get(allocation.fundId) ?? portfolio.annual_growth_percent ?? 0)
+    }
+  }
+  return totalValue > 0n ? weightedReturn / Number(totalValue) : null
+}
+
 export function calculateLongestSIPStreak(contributions: EquityContribution[]): number {
   const months = [...new Set(contributions.map((item) => item.date.slice(0, 7)))]
     .sort()
@@ -212,7 +234,8 @@ export function calculatePortfolioEstimate(
         const currentFundValue = fundValues.get(fund.id) ?? 0n
         const monthlyFactor = Math.pow(1 + (fund.annual_growth_percent ?? 0) / 100, 1 / 12)
         const grownValue = growByFactor(currentFundValue, monthlyFactor)
-        fundValues.set(fund.id, grownValue + BigInt(fund.monthly_amount_paise ?? 0))
+        fundValues.set(fund.id, grownValue + (fund.skipped_months?.includes(month)
+          ? 0n : BigInt(fund.monthly_amount_paise ?? 0)))
       }
     } else {
       for (const [fundId, currentFundValue] of fundValues) {
@@ -285,10 +308,7 @@ export function calculateMonthlyOutlook(
   const equityProjection = calculateEquityProjection(portfolio, horizonMonths, asOfMonth)
   const rows = Array.from({ length: horizonMonths }, (_, index) => {
     const month = addMonths(asOfMonth, index + 1)
-    const sipInvestments = portfolio?.funds
-      && (!portfolio.schedule_end_month || month <= portfolio.schedule_end_month)
-      ? portfolio.funds.reduce((total, fund) => total + BigInt(fund.monthly_amount_paise ?? 0), 0n)
-      : 0n
+    const sipInvestments = plannedSIPForMonth(portfolio, month)
     const homeLoan = homeLoanSchedule.filter((entry) => entry.date.startsWith(`${month}-`))
       .reduce((sum, entry) => sum + BigInt(entry.amount_paise), 0n)
     const chits = chitSchedule.filter((entry) => entry.month === month)
@@ -342,16 +362,17 @@ export function calculateEquityProjection(
   if (!isValidDate(`${asOfMonth}-01`)) throw new Error('Choose a valid projection start month.')
 
   let scheduledMonths = 0
-  const monthlyAmount = portfolio?.funds
-    ? portfolio.funds.reduce((sum, fund) => sum + (fund.monthly_amount_paise ?? 0), 0)
-    : portfolio && 'monthly_amount_paise' in portfolio ? portfolio.monthly_amount_paise ?? 0 : 0
-  if (monthlyAmount > 0) {
-    for (let offset = 1; offset <= horizonMonths; offset += 1) {
-      const month = addMonths(asOfMonth, offset)
-      if (!portfolio?.schedule_end_month || month <= portfolio.schedule_end_month) scheduledMonths += 1
-    }
+  let projectedContributions = 0n
+  for (let offset = 1; offset <= horizonMonths; offset += 1) {
+    const month = addMonths(asOfMonth, offset)
+    const amount = portfolio?.funds.length
+      ? plannedSIPForMonth(portfolio, month)
+      : portfolio && (!portfolio.schedule_end_month || month <= portfolio.schedule_end_month)
+        ? BigInt('monthly_amount_paise' in portfolio ? portfolio.monthly_amount_paise ?? 0 : 0)
+        : 0n
+    if (amount > 0n) scheduledMonths += 1
+    projectedContributions += amount
   }
-  const projectedContributions = BigInt(monthlyAmount) * BigInt(scheduledMonths)
   return {
     scheduledMonths,
     projectedContributions,

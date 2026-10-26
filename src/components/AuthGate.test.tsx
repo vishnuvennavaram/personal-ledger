@@ -13,6 +13,7 @@ function authFixture(initial: Account | null = null) {
   let listener: (userId: string | null) => void = () => {}
   const auth: LedgerAuth = {
     syncToken: vi.fn(async () => 'test-token'),
+    deleteMyServerData: vi.fn(async () => {}),
     isAdmin: vi.fn(async () => false),
     listInvites: vi.fn(async () => []),
     setInvite: vi.fn(async () => {}),
@@ -50,21 +51,46 @@ describe('invite-only login gate', () => {
     expect(screen.queryByText('Private ledger')).toBeInTheDocument()
   })
 
-  it('opens a sync popup and central refresh reloads the ledger view', async () => {
+  it('opens backup export from the account bar and sync controls from the app action', async () => {
     const { auth } = authFixture(alice)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    render(<AuthGate auth={auth}><input aria-label="Draft" defaultValue="initial" /></AuthGate>)
+    const openExport = vi.fn()
+    window.addEventListener('ledger-open-export', openExport)
+    render(<AuthGate auth={auth}>{(_account, controls) => <>
+      <button onClick={controls.openSync}>Open sync action</button>
+      <input aria-label="Draft" defaultValue="initial" />
+    </>}</AuthGate>)
     await screen.findByLabelText('Draft')
-    const syncIcon = screen.getByRole('button', { name: 'Open sync controls' }).querySelector('svg path')?.getAttribute('d')
+    const backupIcon = screen.getByRole('button', { name: 'Open backup and export' }).querySelector('svg path')?.getAttribute('d')
     const refreshIcon = screen.getByRole('button', { name: 'Refresh ledger' }).querySelector('svg path')?.getAttribute('d')
-    expect(refreshIcon).not.toBe(syncIcon)
-    await userEvent.click(screen.getByRole('button', { name: 'Open sync controls' }))
+    expect(refreshIcon).not.toBe(backupIcon)
+    await userEvent.click(screen.getByRole('button', { name: 'Open backup and export' }))
+    expect(openExport).toHaveBeenCalledOnce()
+    window.removeEventListener('ledger-open-export', openExport)
+    await userEvent.click(screen.getByRole('button', { name: 'Open sync action' }))
     expect(await screen.findByRole('dialog', { name: 'Sync' })).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Close sync controls' }))
     await userEvent.clear(screen.getByLabelText('Draft'))
     await userEvent.type(screen.getByLabelText('Draft'), 'unsaved')
     await userEvent.click(screen.getByRole('button', { name: 'Refresh ledger' }))
     expect(screen.getByLabelText('Draft')).toHaveValue('initial')
+  })
+
+  it('deletes only server data after explicit confirmation and leaves the account signed in', async () => {
+    const { auth } = authFixture(alice)
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my server data' }))
+    expect(screen.getByText(/does not delete this browser’s local records, your sign-in/)).toBeInTheDocument()
+    const confirmation = screen.getByLabelText('Confirmation')
+    const remove = screen.getByRole('button', { name: 'Permanently delete server data' })
+    expect(remove).toBeDisabled()
+    await userEvent.type(confirmation, 'DELETE')
+    await userEvent.click(remove)
+    expect(auth.deleteMyServerData).toHaveBeenCalledWith(alice.id)
+    expect(await screen.findByRole('status')).toHaveTextContent('Browser-local records and sign-in were not changed')
+    expect(screen.getByText('Private ledger')).toBeInTheDocument()
   })
 
   it('denies uninvited users and locks on RPC/network failure with a retry action', async () => {

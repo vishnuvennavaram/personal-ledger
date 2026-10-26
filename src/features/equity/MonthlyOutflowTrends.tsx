@@ -19,7 +19,7 @@ export function MonthlyOutflowTrends({ rows, month }: Props) {
   const scale = maximum || 1n
   const height = (amount: bigint) => Number(amount * 22000n / scale) / 100
   const details = (row: MonthlyOutlookRow) =>
-    `${monthLabel(row.month)}: Total ${formatMoney(row.totalOutflow)}, Expenses ${formatMoney(row.expenses)}, Investments ${formatMoney(row.investments)}`
+    `${monthLabel(row.month)}: Total ${formatMoney(row.totalOutflow, true)}, Expenses ${formatMoney(row.expenses, true)}, Investments ${formatMoney(row.investments, true)}`
 
   return <section id="outlook-trends" className="card outlook-trends" aria-labelledby="outlook-trends-title">
     <div className="section-heading">

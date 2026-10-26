@@ -56,6 +56,64 @@ describe('Supabase auth adapter', () => {
       await expect(call()).rejects.toThrow('Administrator access required')
     }
   })
+
+  it('deletes the caller cloud records and all nested attachment objects, but not another account', async () => {
+    const { auth, client, fetch } = fixture()
+    const bucket = client.storage.from('ledger-attachments')
+    vi.spyOn(client.storage, 'from').mockReturnValue(bucket)
+    const loan = '00000000-0000-4000-8000-000000000010'
+    const document = '00000000-0000-4000-8000-000000000011'
+    const version = '00000000-0000-4000-8000-000000000012'
+    const list = vi.spyOn(bucket, 'list')
+      .mockResolvedValueOnce({ data: [{ name: loan, id: null, updated_at: null, created_at: null, last_accessed_at: null, metadata: null }], error: null })
+      .mockResolvedValueOnce({ data: [{ name: document, id: null, updated_at: null, created_at: null, last_accessed_at: null, metadata: null }], error: null })
+      .mockResolvedValueOnce({ data: [{
+        name: version, id: 'file-id', updated_at: null, created_at: null, last_accessed_at: null,
+        metadata: {
+          eTag: 'etag', size: 10, mimetype: 'application/pdf', cacheControl: 'max-age=3600',
+          lastModified: '2026-10-26T00:00:00Z', contentLength: 10, httpStatusCode: 200,
+        },
+      }], error: null })
+    const remove = vi.spyOn(bucket, 'remove').mockResolvedValue({ data: [], error: null })
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await auth.deleteMyServerData(user.id)
+    expect(String(fetch.mock.calls[0][0])).toContain('/rest/v1/rpc/delete_my_server_data')
+    expect(list.mock.calls.map(([folder]) => folder)).toEqual([
+      user.id, `${user.id}/${loan}`, `${user.id}/${loan}/${document}`,
+    ])
+    expect(remove).toHaveBeenCalledWith([`${user.id}/${loan}/${document}/${version}`])
+
+    vi.mocked(client.auth.getUser).mockResolvedValueOnce({ data: { user: { ...user, id: 'other-account' } }, error: null })
+    await expect(auth.deleteMyServerData(user.id)).rejects.toThrow('account changed')
+    expect(remove).toHaveBeenCalledOnce()
+  })
+
+  it('keeps attachments untouched when the owner-only deletion RPC fails', async () => {
+    const { auth, client, fetch } = fixture()
+    const bucket = client.storage.from('ledger-attachments')
+    const list = vi.spyOn(bucket, 'list')
+    fetch.mockResolvedValueOnce(new Response('{"message":"Active ledger membership required","code":"42501"}', {
+      status: 403, headers: { 'Content-Type': 'application/json' },
+    }))
+    await expect(auth.deleteMyServerData(user.id)).rejects.toThrow('Active ledger membership required')
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('reports partial attachment cleanup and permits an idempotent retry', async () => {
+    const { auth, client, fetch } = fixture()
+    const bucket = client.storage.from('ledger-attachments')
+    vi.spyOn(client.storage, 'from').mockReturnValue(bucket)
+    const list = vi.spyOn(bucket, 'list')
+      .mockRejectedValueOnce(new Error('Storage API unavailable'))
+      .mockResolvedValueOnce({ data: [], error: null })
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(auth.deleteMyServerData(user.id)).rejects.toThrow(
+      'Server ledger records were deleted, but attachment cleanup did not finish',
+    )
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(auth.deleteMyServerData(user.id)).resolves.toBeUndefined()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
   it('verifies the current user online rather than trusting the stored session', async () => {
     const { auth, client } = fixture()
     expect(await auth.account()).toEqual({ id: user.id, email: user.email })

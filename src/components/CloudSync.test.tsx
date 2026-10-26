@@ -23,20 +23,17 @@ vi.mock('../lib/syncController', () => ({
   withAccountSyncLock: mocks.lock,
 }))
 vi.mock('../lib/sync', () => ({ createSyncTransport: mocks.transport }))
-vi.mock('./SyncSetup', () => ({ SyncSetup: () => null }))
 
 const account = { id: '00000000-0000-4000-8000-000000000001', email: 'alice@example.com' }
 const auth: LedgerAuth = {
   syncToken: vi.fn(async () => 'pinned-token'), account: vi.fn(async () => account),
+  deleteMyServerData: vi.fn(async () => {}),
   isAdmin: vi.fn(), listInvites: vi.fn(), setInvite: vi.fn(), isAllowed: vi.fn(),
   signIn: vi.fn(), signOut: vi.fn(), subscribe: vi.fn(),
 }
-const review = { local: [], cloud: [], expected: { owner_id: account.id, records: [] }, checkpoint: 'reviewed' }
-
-function file(name: string) {
-  const value = new File(['{}'], name, { type: 'application/json' })
-  Object.defineProperty(value, 'text', { value: async () => '{}' })
-  return value
+const review = {
+  local: [], pending: [], cloud: [], expected: { owner_id: account.id, records: [] },
+  checkpoint: 'reviewed', deviceOnlyRecords: 2,
 }
 
 beforeEach(() => {
@@ -65,22 +62,37 @@ describe('explicit cloud sync controls', () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
-  it('requires both backup files, an explicit source and final confirmation before activation', async () => {
+  it('shows only one Prepare cloud sync action with a separate status refresh', async () => {
+    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
+    await screen.findByText(/3 pending saves/)
+    expect(screen.getAllByRole('button', { name: 'Prepare cloud sync' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Refresh sync status' })).toBeInTheDocument()
+  })
+
+  it('publishes pending status without syncing on mount', async () => {
+    mocks.state = { enabled: true, paused: false }
+    const onOverview = vi.fn()
+    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()}
+      onOverview={onOverview} />)
+    await screen.findByText(/3 pending saves/)
+    await waitFor(() => expect(onOverview).toHaveBeenCalledWith(expect.objectContaining({
+      pendingOperations: 3, enabled: true, paused: false, busy: false,
+    })))
+    expect(mocks.run).not.toHaveBeenCalled()
+  })
+
+  it('explains the cloud-first rule and applies it after confirmation', async () => {
     const applied = vi.fn()
     render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={applied} />)
     await userEvent.click(screen.getByRole('button', { name: 'Prepare cloud sync' }))
-    const activate = await screen.findByRole('button', { name: 'Confirm replacement and enable sync' })
-    expect(activate).toBeDisabled()
-    await userEvent.click(screen.getByRole('radio', { name: /Keep device ledger/ }))
-    await userEvent.upload(screen.getByLabelText('Reviewed device backup'), file('device.json'))
-    expect(activate).toBeDisabled()
-    await userEvent.upload(screen.getByLabelText('Reviewed cloud backup'), file('cloud.json'))
+    expect(await screen.findByText(/Device-only records not in the pending list: 2/)).toBeInTheDocument()
+    const activate = screen.getByRole('button', { name: 'Keep cloud and apply pending saves' })
     vi.mocked(window.confirm).mockReturnValueOnce(false)
     await userEvent.click(activate)
     expect(mocks.initialize).not.toHaveBeenCalled()
     await userEvent.click(activate)
-    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith(review, 'local', {}, {}))
-    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('complete device ledger'))
+    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith(review))
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Cloud records will stay'))
     await screen.findByText(/First sync completed/)
     expect(applied).toHaveBeenCalledOnce()
     expect(mocks.run).not.toHaveBeenCalled()
@@ -93,7 +105,7 @@ describe('explicit cloud sync controls', () => {
     }
     const blocked = vi.fn()
     render(<CloudSync account={account} auth={auth} onBusy={blocked} onApplied={vi.fn()} />)
-    await screen.findByText(/Confirmed source: cloud/)
+    await screen.findByText(/Setup is waiting to finish/)
     expect(blocked).toHaveBeenCalledWith(true)
     expect(screen.getByRole('button', { name: /Cancel only if server/ })).toBeEnabled()
     mocks.retrySetup.mockRejectedValueOnce(new Error('Connection lost'))

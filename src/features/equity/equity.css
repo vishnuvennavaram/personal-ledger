@@ -10,23 +10,69 @@
 .equity-actions { display: flex; align-items: center; gap: 12px; }
 .equity-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .equity-section-heading h2 { margin: 0; }
-.equity-primary-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; }
-.equity-sip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.equity-sip-actions button, .equity-settings-button { width: auto; min-height: 44px; }
-.equity-skip-button { border: 1px solid var(--accent-border); background: #fff; color: var(--accent); font-weight: 700; }
+.equity-primary-actions { display: flex; align-items: center; justify-content: flex-start; gap: 16px; }
+.equity-sip-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.equity-sip-actions button { width: auto; min-height: 36px; padding: 6px 9px; font-size: .72rem; font-weight: 500; }
+.equity-skip-button { border: 1px solid var(--accent-border); background: #fff; color: var(--accent); }
 .equity-skip-button:hover:not(:disabled) { background: var(--accent-soft); }
-.equity-settings-button { flex-shrink: 0; border: 1px solid #d5ded7; background: #f8faf8; color: #526257; }
-.equity-settings-button span { margin-right: 5px; font-size: 1.1rem; }
-.equity-summary-grid { margin-top: 16px; margin-bottom: 0; }
-.equity-clickable-tile { cursor: pointer; text-align: left; color: inherit; font: inherit; }
-.equity-clickable-tile:hover { border-color: var(--accent-border); box-shadow: 0 3px 12px #16302512; }
+.equity-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; margin-top: 16px; }
+.equity-portfolio-record-tile { width: 100%; min-width: 0; box-sizing: border-box; }
+.equity-portfolio-metadata { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.equity-portfolio-metadata .record-tile-metadata-item { flex-wrap: wrap; }
+.equity-portfolio-record-tile .record-tile-amount.has-action { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.equity-portfolio-record-tile .record-tile-amount.has-action > span { grid-column: 1; grid-row: 1; display: inline-block; width: max-content; max-width: 100%; padding: 4px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-weight: 700; line-height: 1.2; }
+.equity-portfolio-record-tile .record-tile-amount.has-action > strong { grid-column: 1; grid-row: 2; padding: 4px 0 0; }
+.equity-portfolio-record-tile .record-tile-amount.has-action > button { grid-column: 2; grid-row: 1 / span 2; }
+.equity-current-value-edit { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 7px; border: 1px solid #d5ded7; border-radius: 7px; background: #fff; color: #526257; cursor: pointer; }
+.equity-current-value-edit:hover { background: #f8faf8; }
+.equity-current-value-edit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.equity-sip-plan-tile { min-width: 0; }
+.equity-sip-plan-header { display: flex; align-items: stretch; flex-direction: column; gap: 8px; }
+.equity-sip-plan-header h2 { margin: 0; color: #263b30; font-size: 1.02rem; font-weight: 750; line-height: 1.25; }
+.equity-sip-plan-header > div:first-child > span { color: #7a847d; font-size: .7rem; }
+.equity-sip-plan-header > div:first-child { width: 100%; }
+.equity-sip-plan-title-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; }
+.equity-sip-plan-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.equity-sip-plan-actions .equity-skip-button,
+.equity-sip-plan-actions .equity-plan-edit,
+.equity-sip-plan-actions .record-pay-button { flex: 0 0 68px; width: 68px; height: 44px; min-height: 44px; padding: 0 6px; font-size: .76rem; white-space: nowrap; }
+.equity-sip-plan-actions .equity-skip-button { border: 1px solid #b7791f; border-radius: 9px; background: #ffe3a3; color: #4f3000; }
+.equity-sip-plan-actions .equity-skip-button:disabled { opacity: 1; }
+.equity-sip-plan-actions .equity-skip-button:hover:not(:disabled) { background: #ffd77a; }
+.equity-sip-plan-actions .equity-plan-edit { border-radius: 9px; }
+.equity-sip-plan-actions .record-pay-button { border-radius: 9px; }
+.equity-sip-plan-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 5px; text-align: left; }
+.equity-sip-plan-summary > span { color: #78837a; font-size: .67rem; }
+.equity-sip-plan-summary > strong { color: var(--accent); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.equity-sip-plan-summary-divider { padding: 0 2px; }
+.equity-plan-edit { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 4px 8px; border: 1px solid #c9ddce; border-radius: 7px; background: #edf4ef; color: var(--accent); font-size: .72rem; font-weight: 500; cursor: pointer; }
+.equity-plan-edit:hover { background: #e2eee5; }
+.equity-plan-edit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.equity-sip-plan-list { display: grid; gap: 6px; }
+.equity-sip-plan-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, .7fr); align-items: center; gap: 8px; }
+.equity-sip-plan-row > * { min-width: 0; overflow-wrap: anywhere; }
+.equity-sip-plan-row > strong { color: #34483b; font-size: .77rem; font-weight: 650; }
+.equity-sip-plan-row > span { color: #56665c; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.equity-sip-plan-row > span:last-child { text-align: right; }
+.equity-sip-plan-row.equity-sip-plan-labels > span { color: #78837a; font-size: .65rem; line-height: 1.25; }
+.equity-sip-plan-row + .equity-sip-plan-row:not(.equity-sip-plan-labels) { padding-top: 6px; border-top: 1px solid #edf0ec; }
+.equity-projections-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 5px; width: auto; min-height: 44px; padding: 6px 9px; font-size: .72rem; white-space: nowrap; }
+.equity-projections-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .equity-contributed-highlight { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 10px 13px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: .82rem; }
 .equity-sip-streak { flex-basis: 100%; }
-.equity-fund-settings { margin: 20px 0; }
-.equity-fund-settings h3 { margin: 0; font-size: 1rem; }
-.equity-fund-settings .section-heading { align-items: flex-start; }
-.equity-fund-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 12px; padding: 14px 0; border-top: 1px solid #e5e9e5; }
-.equity-fund-row > div { display: grid; gap: 7px; }
+.equity-plan-dialog > .section-heading { margin-bottom: 4px; }
+.equity-fund-settings { margin: 0 0 12px; }
+.equity-add-fund { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; min-height: 34px; padding: 7px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+.equity-add-fund:hover { background: var(--accent-hover); }
+.equity-add-fund svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.equity-fund-table { width: 100%; }
+.equity-fund-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .9fr) minmax(0, .8fr) 36px; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid #edf0ec; }
+.equity-fund-row > * { min-width: 0; }
+.equity-fund-row input { min-height: 36px; padding: 7px 9px; font-size: .8rem; }
+.equity-fund-row-header { padding: 0 0 6px; border-top: 0; color: #657368; font-size: .78rem; font-weight: 600; line-height: 1.15; }
+.equity-fund-row-header > span { align-self: end; }
+.equity-fund-row-header .equity-add-fund { justify-self: end; }
+.equity-fund-row .equity-icon-button { width: 36px; height: 36px; padding: 8px; }
 .equity-fund-confirm { grid-column: 1 / -1; padding: 12px; background: #fbf2ef; border-radius: 8px; }
 .equity-record-funds { display: grid; gap: 8px; margin: 14px 0; }
 .equity-record-fund { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .75fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #e5e9e5; }
@@ -35,43 +81,56 @@
 .equity-breakdown { display: grid; gap: 8px; }
 .equity-breakdown > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e5e9e5; }
 .equity-breakdown-total { font-weight: 700; color: var(--accent); }
-.equity-history { display: grid; }
 .equity-history-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid #e5e9e5; }
 .equity-history-row > div:first-child { display: grid; gap: 4px; }
 .equity-history-row span { color: #69766d; font-size: .82rem; }
 .equity-history-row .equity-actions { flex-shrink: 0; }
-.equity-history-row .equity-history-edit,
-.equity-history-row .equity-history-delete { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 10px; border: 1px solid #d5ded7; border-radius: 7px; background: #fff; text-decoration: none; }
-.equity-history-row .equity-history-delete { color: #9b503d; border-color: #ecd8d2; }
-.equity-history-row .equity-history-edit:hover,
-.equity-history-row .equity-history-delete:hover { background: #f6f8f6; }
-.equity-history-row .equity-history-edit svg,
-.equity-history-row .equity-history-delete svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .equity-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 8px; border: 1px solid #ecd8d2; border-radius: 7px; background: #fff; cursor: pointer; }
 .equity-icon-button:hover { background: #fbf2ef; }
 .equity-trash-icon { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.equity-assumption-toggle { width: 100%; text-align: left; margin: 6px 0 14px; }
-.equity-assumptions { padding: 14px; border: 1px solid #e1e8e2; border-radius: 9px; background: #f8faf8; }
-.equity-assumptions > .form-note { margin-top: 0; }
-.equity-assumption-portfolio { display: flex; align-items: center; gap: 12px; max-width: 560px; margin-bottom: 12px; }
-.equity-assumption-portfolio input { max-width: 140px; }
-.equity-assumption-funds { display: grid; }
-.equity-assumption-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .7fr) minmax(130px, .6fr); align-items: end; gap: 12px; padding: 12px 0; border-top: 1px solid #e1e8e2; }
-.equity-assumption-row > div { display: grid; gap: 6px; }
-.equity-assumptions > button { width: auto; margin-top: 12px; }
-.equity-estimate-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.equity-estimate-heading { align-items: center; }
+.equity-estimate-heading .loan-detail-title { gap: 8px; }
+.equity-estimate-heading-copy { display: grid; min-width: 0; gap: 2px; }
 .equity-estimate-heading h2 { margin: 0; }
-.equity-estimate-heading p { margin: 8px 0 0; color: #69766d; }
-.equity-estimate-heading button { width: auto; flex-shrink: 0; }
-.equity-estimate-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; padding: 16px 0; }
-.equity-estimate-summary span { color: #69766d; font-size: .84rem; }
-.equity-estimate-summary strong { color: var(--accent); font-size: 1.15rem; }
-.equity-estimate-chart { width: 100%; overflow: hidden; }
-.equity-estimate-chart svg { width: 100%; min-width: 460px; overflow: visible; }
+.equity-estimate-metrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
+.equity-estimate-metric { display: grid; align-content: start; justify-items: start; gap: 7px; min-width: 0; padding: 13px; border: 1px solid #d8e3db; border-radius: 10px; background: #f7f9f6; }
+.equity-estimate-metric-label { color: #53645a; font-size: .76rem; font-weight: 650; }
+.equity-estimate-primary-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+.equity-estimate-current { display: grid; justify-items: start; gap: 7px; min-width: 0; }
+.equity-estimate-metric-values { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.equity-estimate-metric-values > strong, .equity-estimate-metric-values > div > strong { color: var(--accent); font-size: 1.12rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.equity-estimate-metric-divider { align-self: stretch; min-height: 1.5rem; border-left: 2px solid #b7c5ba; }
+.equity-estimate-five-year { display: flex; width: max-content; max-width: 100%; min-width: 0; align-items: flex-start; flex-direction: column; gap: 7px; margin-left: auto; text-align: left; }
+.equity-estimate-five-year > strong { color: var(--accent); font-size: 1.22rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.equity-estimate-sip-assumptions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; margin-top: 1px; color: #758178; font-size: .7rem; }
+.equity-estimate-sip-assumptions > span:first-child { margin-right: 3px; }
+.equity-estimate-sip-assumptions > strong { color: #69766d; font-size: .72rem; font-weight: 550; font-variant-numeric: tabular-nums; }
+.equity-estimate-content { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, .9fr); align-items: start; gap: 14px; }
+.equity-estimate-chart-panel, .equity-future-sips { min-width: 0; padding: 12px; border: 1px solid #e0e5dc; border-radius: 10px; background: #fff; }
+.equity-future-sips { border-top: 3px solid var(--accent); background: #fbfcfb; }
+.equity-estimate-chart-panel h3, .equity-future-sips h3 { margin: 0; color: #34483b; font-size: .9rem; }
+.equity-estimate-chart { width: 100%; overflow-x: auto; }
+.equity-estimate-chart svg { display: block; width: 100%; min-width: 460px; overflow: visible; }
 .equity-estimate-chart line { stroke: #dce4de; stroke-width: 1; }
+.equity-estimate-chart .equity-estimate-y-axis { stroke: #aab8ad; stroke-width: 1.5; }
+.equity-estimate-chart .equity-estimate-y-grid { stroke: #e4eae5; }
+.equity-estimate-chart .equity-estimate-y-label { fill: #78837a; font-size: 11px; }
 .equity-estimate-chart path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .equity-estimate-chart circle { fill: var(--accent); }
 .equity-estimate-chart text { fill: #69766d; font-size: 12px; }
+.equity-future-sips-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.equity-future-sips-heading > span { color: #69766d; font-size: .7rem; text-align: right; }
+.equity-future-sips-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid #e5e9e5; }
+.equity-future-sips-total > span { color: #657167; font-size: .74rem; }
+.equity-future-sips-total > strong { flex: 0 0 auto; color: var(--accent); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.equity-future-sips-next-total { margin: 10px 0 2px; padding: 10px; border: 1px solid #d3e3d7; border-radius: 8px; background: var(--accent-soft); }
+.equity-future-sips-next-total > strong { font-size: 1rem; }
+.equity-future-sip-list { display: grid; }
+.equity-future-sip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 9px 0; border-bottom: 1px solid #edf0ec; }
+.equity-future-sip-row > strong { min-width: 0; overflow-wrap: anywhere; color: #34483b; font-size: .78rem; }
+.equity-future-sip-row > span { color: #56665c; font-size: .74rem; font-variant-numeric: tabular-nums; text-align: right; }
+.equity-future-sip-row > span:last-child { grid-column: 2; color: #69766d; font-size: .68rem; }
+.equity-future-sips > .form-note { margin: 10px 0 0; font-size: .7rem; }
 .outlook-controls { display: flex; align-items: center; gap: 12px; }
 .outlook-controls input { width: 110px; }
 .outlook-unpaid { display: inline-block; padding: 4px 8px; border: 1px solid #b67a22; border-radius: 7px; background: #fff5df; color: #75470d; font-weight: 700; }
@@ -90,15 +149,21 @@
 @media (max-width: 600px) {
   .equity-workspace .welcome { align-items: flex-start; }
   .equity-fields { grid-template-columns: 1fr; }
-  .equity-fund-row { grid-template-columns: 1fr; }
+  .equity-fund-row { grid-template-columns: minmax(0, 1.05fr) minmax(0, .9fr) minmax(0, .72fr) 34px; gap: 5px; }
+  .equity-fund-row input { min-height: 36px; padding: 6px 5px; font-size: .72rem; }
+  .equity-fund-row-header { grid-template-columns: minmax(0, 1.05fr) minmax(0, .9fr) minmax(0, .72fr) 34px; gap: 5px; font-size: .7rem; }
+  .equity-fund-row-header .equity-add-fund { width: 32px; height: 32px; min-height: 32px; }
+  .equity-fund-row .equity-icon-button { width: 34px; height: 36px; padding: 7px; }
   .equity-record-fund { grid-template-columns: 1fr; }
-  .equity-assumption-row { grid-template-columns: 1fr; }
-  .equity-assumption-portfolio { align-items: flex-start; flex-direction: column; }
-  .equity-estimate-heading { flex-direction: column; }
-  .equity-estimate-heading button { width: auto; }
+  .equity-estimate-metrics { grid-template-columns: minmax(0, 1fr); }
   .equity-primary-actions { align-items: stretch; flex-direction: column; }
-  .equity-sip-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .equity-sip-actions button, .equity-settings-button { width: 100%; }
+  .equity-sip-actions { justify-content: flex-end; gap: 5px; }
+  .equity-sip-actions button { width: auto; }
+  .equity-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .equity-section-heading { align-items: stretch; flex-direction: column; }
+}
+@media (max-width: 760px) {
+  .equity-estimate-content { grid-template-columns: minmax(0, 1fr); }
 }
 .outlook-month-control { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; }
 .outlook-month-control select { width: auto; min-width: 0; max-width: 100%; padding: 12px 36px 12px 16px; border: 2px solid var(--accent); background-color: var(--accent-soft); color: var(--accent); font-size: 1.1rem; font-weight: 700; cursor: pointer; }

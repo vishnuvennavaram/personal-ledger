@@ -122,23 +122,15 @@ function HomeLoanForm({ loan, editor, busy, error, onSave, onError, loanLabel }:
 
 export function HomeLoanWorkspace({ onTransactionsChanged }: { onTransactionsChanged: () => void }) {
   const [kind, setKind] = useState<'primary' | 'personal'>('primary')
-  const [refreshVersion, setRefreshVersion] = useState(0)
   return <section aria-label="Loans">
     <div className="welcome loans-page-heading">
       <div><h1 id="home-loan-title">Loans</h1><p className="home-loan-caption">EMIs, part payments, rate resets, and the path to being debt-free.</p></div>
       <div className="home-actions loan-type-actions" role="group" aria-label="Loan type">
         <button className="secondary" aria-label="Home loan" title="Home loan" aria-pressed={kind === 'primary'} onClick={() => setKind('primary')}>HL</button>
         <button className="secondary" aria-label="Personal loan" title="Personal loan" aria-pressed={kind === 'personal'} onClick={() => setKind('personal')}>PL</button>
-        <button className="secondary" aria-label="Refresh loans" title="Refresh loans"
-          onClick={() => {
-            if (window.confirm('Refresh loans? Any open loan form will be discarded.')) {
-              setKind('primary')
-              setRefreshVersion((version) => version + 1)
-            }
-          }}>Refresh</button>
       </div>
     </div>
-    <LoanWorkspace key={`${kind}-${refreshVersion}`} kind={kind} onTransactionsChanged={onTransactionsChanged} />
+    <LoanWorkspace key={kind} kind={kind} onTransactionsChanged={onTransactionsChanged} />
   </section>
 }
 
@@ -231,7 +223,7 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
     </section> : <>
       <section className="card equity-panel">
         <div className="equity-section-heading loan-title-actions"><h2 id="loan-record-title">{loan.name}</h2>
-          <div>
+          <div className="loan-title-action-buttons">
             <button className="text-button loan-icon-button" aria-label={`Edit ${loanLabel}`} title={`Edit ${loanLabel}`}
               onClick={() => open({ kind: 'terms' })}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
@@ -304,10 +296,14 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
     {editor && <LoanDialog title={editor.kind === 'terms' ? loan ? `Edit ${loanLabel}` : `Add ${loanLabel}`
       : editor.kind === 'part' ? editor.entry ? 'Edit part payment' : 'Record part payment'
         : editor.kind === 'reset' ? editor.entry ? 'Edit rate reset' : 'Update interest rate'
-          : 'Delete loan record?'} busy={busy} onCancel={() => setEditor(null)}>
+          : 'Delete loan record?'} busy={busy} onCancel={() => setEditor(null)}
+      className={editor.kind === 'remove' ? 'home-delete-dialog' : undefined}>
       {editor.kind === 'remove' ? <>
-        <p>{editor.field ? 'Remove this entry and recalculate the payoff schedule and all linked loan expenses?'
-          : `Permanently delete this ${loanLabel}, all its changes, and its linked expense entries? Other expenses are kept.`} There is no undo.</p>
+        <div className="loan-delete-warning" role="note">
+          <strong>This action cannot be undone</strong>
+          <span>{editor.field ? 'This entry will be deleted and the payoff schedule and linked loan expenses recalculated.'
+            : `This ${loanLabel}, all its changes, and its linked expense entries will be permanently deleted. Other expenses are kept.`}</span>
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="delete-button" disabled={busy} onClick={() => void remove()}>{busy ? 'Removing...' : 'Delete permanently'}</button>
       </> : <HomeLoanForm loan={loan} editor={editor} busy={busy} error={error} onSave={save} onError={setError} loanLabel={loanLabel} />}

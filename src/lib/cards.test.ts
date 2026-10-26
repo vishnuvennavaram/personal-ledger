@@ -62,6 +62,17 @@ describe('linked credit card payments', () => {
     await cards.savePayment({ ...input, cardId: other.id })
     expect(await ledger.list()).toHaveLength(3)
   })
+  it('saves a batch atomically when a later card conflicts with an existing payment', async () => {
+    const { input } = await setup()
+    const other = await cards.addCard('Other')
+    await cards.savePayment({ ...input, cardId: other.id })
+    await expect(cards.savePayments([
+      { input },
+      { input: { ...input, cardId: other.id, amount_paise: 90000 } },
+    ])).rejects.toThrow('already has a payment')
+    expect((await cards.list()).payments).toHaveLength(1)
+    expect(await ledger.list()).toHaveLength(1)
+  })
   it('validates cards, months, dates and amounts', async () => {
     const { input } = await setup()
     await expect(cards.addCard(' everyday ')).rejects.toThrow('already exists')
@@ -129,7 +140,7 @@ describe('linked credit card payments', () => {
     old.close()
     expect(await cards.list()).toEqual({ cards: [], payments: [] })
     const current = await openDB(name)
-    expect(current.version).toBe(14)
+    expect(current.version).toBe(15)
     expect(current.objectStoreNames.contains('equityContributions')).toBe(true)
     expect(current.objectStoreNames.contains('equityPortfolio')).toBe(true)
     expect(await current.get('loans', loan.id)).toEqual(loan)

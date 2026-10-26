@@ -295,7 +295,10 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
               {loans.map((loan) => <option key={loan.id} value={loan.id}>{loan.name} ({loan.direction})</option>)}
             </select>
             {editor.loan && <>
-              <p>This permanently removes “{editor.loan.name}”, its documents, repayment and commitment history, and linked lending record. There is no undo or backup.</p>
+              <div className="loan-delete-warning" role="note">
+                <strong>This action cannot be undone</strong>
+                <span>“{editor.loan.name}”, its documents, repayment and commitment history, and linked lending record will be permanently deleted. There is no backup.</span>
+              </div>
               {actionError && <p className="error" role="alert">{actionError}</p>}
               <button className="delete-button" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting...' : 'Delete permanently'}</button>
             </>}

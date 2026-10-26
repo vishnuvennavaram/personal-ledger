@@ -23,6 +23,22 @@ async function openHomeLoan() {
 }
 
 describe('Home Loan workspace', () => {
+  it('keeps home and personal loan edit/delete actions grouped beside the title', async () => {
+    await homeLoanRepository.save(homeLoanInput())
+    await personalLoanRepository.save(homeLoanInput({ name: 'Personal bank' }))
+    render(<App />)
+    const user = await openHomeLoan()
+
+    for (const [tabName, label] of [['Home loan', 'home loan'], ['Personal loan', 'personal loan']] as const) {
+      await user.click(screen.getByRole('button', { name: tabName }))
+      const heading = await screen.findByRole('heading', { name: label === 'home loan' ? 'Home bank' : 'Personal bank' })
+      const actions = heading.parentElement?.querySelector('.loan-title-action-buttons')
+      expect(actions).toBeInTheDocument()
+      expect(within(actions as HTMLElement).getByRole('button', { name: `Edit ${label}` })).toHaveClass('loan-icon-button')
+      expect(within(actions as HTMLElement).getByRole('button', { name: `Delete this ${label}` })).toHaveClass('loan-icon-button')
+    }
+  })
+
   it('adds a separate personal loan with its own schedule and removes it without affecting the home loan', async () => {
     const home = await homeLoanRepository.save(homeLoanInput())
     render(<App />)
@@ -44,7 +60,15 @@ describe('Home Loan workspace', () => {
     expect(await homeLoanRepository.get()).toEqual(home)
     await user.click(screen.getByRole('button', { name: 'Personal loan' }))
     await user.click(await screen.findByRole('button', { name: 'Delete this personal loan' }))
-    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    const deleteDialog = screen.getByRole('dialog', { name: 'Delete loan record?' })
+    const warning = within(deleteDialog).getByRole('note')
+    expect(warning).toHaveClass('loan-delete-warning')
+    expect(warning).toHaveTextContent('This action cannot be undone')
+    expect(warning).toHaveTextContent('permanently deleted')
+    const deleteButton = within(deleteDialog).getByRole('button', { name: 'Delete permanently' })
+    expect(deleteButton).toHaveClass('delete-button')
+    expect(deleteDialog).toHaveClass('home-delete-dialog')
+    await user.click(deleteButton)
     await screen.findByRole('button', { name: 'Add personal loan' })
     expect(await personalLoanRepository.get()).toBeNull()
     expect(await homeLoanRepository.get()).toEqual(home)
@@ -141,9 +165,10 @@ describe('Home Loan workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Save home loan' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect((await homeLoanRepository.get())?.name).toBe('Corrected bank')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.spyOn(homeLoanRepository, 'get').mockRejectedValueOnce(new Error('Storage unavailable'))
-    await user.click(screen.getByRole('button', { name: 'Refresh loans' }))
+    await user.click(screen.getByRole('button', { name: 'Personal loan' }))
+    await screen.findByRole('button', { name: 'Add personal loan' })
+    await user.click(screen.getByRole('button', { name: 'Home loan' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
     await user.click(screen.getByRole('button', { name: 'Retry home loan' }))
     await screen.findByRole('button', { name: 'Edit home loan' })

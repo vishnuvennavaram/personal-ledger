@@ -42,6 +42,14 @@ beforeAll(async () => {
   for (const migration of ['202610260001_invite_access.sql', '202610260004_private_attachments.sql']) {
     await database.exec(await readFile(new URL(`../../supabase/migrations/${migration}`, import.meta.url), 'utf8'))
   }
+  await database.exec(`
+    create table public.ledger_records(owner_id uuid);
+    create table private.ledger_write_receipts(owner_id uuid);
+    create table private.ledger_setup_receipts(owner_id uuid);
+  `)
+  await database.exec(await readFile(
+    new URL('../../supabase/migrations/202610260009_owner_server_data_deletion.sql', import.meta.url), 'utf8',
+  ))
   for (const [id, email] of [[alice, 'alice@example.com'], [bob, 'bob@example.com'], [outsider, 'outsider@example.com']]) {
     await database.query('insert into auth.users values ($1, $2, now())', [id, email])
     await database.query("insert into auth.identities values ($1, 'google', $2)", [id, { email, email_verified: true }])
@@ -96,7 +104,7 @@ describe('private attachment policies', () => {
     }
   })
 
-  it('blocks overwrites, moves and deletion of versions even by the owner', async () => {
+  it('blocks overwrites and moves, but allows owners to delete only their own versions', async () => {
     await asUser(alice, async () => {
       expect((await database.query('update storage.objects set name = $1 where name = $2 returning *', [
         `${alice}/${loan}/${document}/${alice}`, path,
@@ -104,8 +112,12 @@ describe('private attachment policies', () => {
       expect((await database.query('update storage.objects set bucket_id = $1 where name = $2 returning *', [
         'other-bucket', path,
       ])).rows).toEqual([])
+      expect((await database.query('delete from storage.objects where name = $1 returning name', [path])).rows)
+        .toEqual([{ name: path }])
+    })
+    await insert(path)
+    await asUser(bob, async () => {
       expect((await database.query('delete from storage.objects where name = $1 returning *', [path])).rows).toEqual([])
-      await expect(insert(path)).rejects.toThrow('duplicate key')
     })
   })
 

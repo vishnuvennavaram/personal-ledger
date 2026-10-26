@@ -24,12 +24,16 @@ beforeAll(async () => {
     $$;
     grant usage on schema auth to anon, authenticated;
     create schema storage;
+    create table storage.buckets(
+      id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
+    );
     create table storage.objects(bucket_id text, name text);
   `)
   for (const file of [
-    '202610260001_invite_access.sql', '202610260003_private_records.sql', '202610260005_retry_safe_batches.sql',
+    '202610260001_invite_access.sql', '202610260003_private_records.sql', '202610260004_private_attachments.sql',
+    '202610260005_retry_safe_batches.sql',
     '202610260006_attachment_metadata.sql', '202610260007_cloud_snapshot.sql',
-    '202610260008_conditional_setup.sql',
+    '202610260008_conditional_setup.sql', '202610260009_owner_server_data_deletion.sql',
   ]) {
     await database.exec(await readFile(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8'))
   }
@@ -216,6 +220,7 @@ describe('retry-safe atomic financial batches', () => {
           { collection: 'transactions', record_id: 'linked-payment', revision: 1, deleted: false },
         ],
       })
+
       expect(await apply(operation, changes)).toEqual(receipt)
       const rows = await database.query<{ revision: number }>('select revision from public.ledger_records')
       expect(rows.rows.map((row) => Number(row.revision))).toEqual([1, 1])
@@ -397,5 +402,59 @@ describe('retry-safe atomic financial batches', () => {
       changes[0].data.description += 'x'
       await expect(apply('00000000-0000-4000-8000-000000000031', changes)).rejects.toThrow('2 MiB')
     })
+  })
+})
+
+describe('owner server-data deletion', () => {
+  beforeEach(async () => {
+    await database.exec(`
+      delete from public.ledger_records where owner_id in ('${alice}', '${bob}');
+      delete from private.ledger_write_receipts where owner_id in ('${alice}', '${bob}');
+      delete from private.ledger_setup_receipts where owner_id in ('${alice}', '${bob}');
+    `)
+  })
+  afterEach(async () => {
+    await database.exec(`
+      delete from public.ledger_records where owner_id in ('${alice}', '${bob}');
+      delete from private.ledger_write_receipts where owner_id in ('${alice}', '${bob}');
+      delete from private.ledger_setup_receipts where owner_id in ('${alice}', '${bob}');
+    `)
+  })
+
+  it('deletes only the caller ledger and sync receipts, and safely allows retry', async () => {
+    await asUser(alice, async () => { await apply(operation, [change('alice-record')]) })
+    await asUser(bob, async () => { await apply(laterOperation, [change('bob-record')]) })
+    await database.query(
+      'insert into private.ledger_setup_receipts(owner_id, operation_id, expected) values ($1, $2, $3), ($4, $5, $6)',
+      [alice, badOperation, {}, bob, '00000000-0000-4000-8000-000000000099', {}],
+    )
+
+    await asUser(alice, async () => {
+      await database.query('select public.delete_my_server_data()')
+      await database.query('select public.delete_my_server_data()')
+    })
+    expect((await database.query<{ owner_id: string; record_id: string }>(
+      'select owner_id, record_id from public.ledger_records',
+    )).rows).toEqual([{ owner_id: bob, record_id: 'bob-record' }])
+    expect((await database.query<{ owner_id: string }>(
+      'select owner_id from private.ledger_write_receipts order by owner_id',
+    )).rows).toEqual([{ owner_id: bob }])
+    expect((await database.query<{ owner_id: string }>(
+      'select owner_id from private.ledger_setup_receipts order by owner_id',
+    )).rows).toEqual([{ owner_id: bob }])
+    expect((await database.query('select id from auth.users where id = $1', [alice])).rows).toHaveLength(1)
+  })
+
+  it('rejects anonymous and uninvited deletion attempts without changing owner data', async () => {
+    await asUser(alice, async () => { await apply(operation, [change('protected-record')]) })
+    for (const id of [null, outsider]) {
+      await asUser(id, async () => {
+        await expect(database.query('select public.delete_my_server_data()')).rejects.toThrow()
+      })
+    }
+    expect((await database.query(
+      'select record_id from public.ledger_records where owner_id = $1',
+      [alice],
+    )).rows).toEqual([{ record_id: 'protected-record' }])
   })
 })

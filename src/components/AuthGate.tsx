@@ -5,6 +5,7 @@ import { errorMessage } from '../lib/errors'
 import { setLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import './auth.css'
 import { CloudSync } from './CloudSync'
+import type { CloudSyncOverview } from './CloudSync'
 
 type Access =
   | { status: 'checking' }
@@ -16,7 +17,12 @@ type Access =
 
 interface AuthGateProps {
   auth: LedgerAuth
-  children: ReactNode | ((account: Account) => ReactNode)
+  children: ReactNode | ((account: Account, controls: AuthGateControls) => ReactNode)
+}
+
+export interface AuthGateControls {
+  syncOverview: CloudSyncOverview
+  openSync: () => void
 }
 
 export function AuthGate({ auth, children }: AuthGateProps) {
@@ -28,8 +34,22 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [syncBusy, setSyncBusy] = useState(false)
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const syncApplied = useCallback(() => setLedgerVersion((value) => value + 1), [])
+  const [syncOverview, setSyncOverview] = useState<CloudSyncOverview>({
+    pendingOperations: 0, enabled: false, paused: true, setupPending: false, busy: false,
+  })
   const [accessOpen, setAccessOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
+  const [deleteRequested, setDeleteRequested] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteMessage, setDeleteMessage] = useState('')
+  const updateSyncOverview = useCallback((overview: CloudSyncOverview) => {
+    setSyncOverview((previous) => previous.pendingOperations === overview.pendingOperations
+      && previous.enabled === overview.enabled && previous.paused === overview.paused
+      && previous.setupPending === overview.setupPending && previous.busy === overview.busy ? previous : overview)
+  }, [])
+  const openSync = useCallback(() => setSyncOpen(true), [])
   const accessDialog = useRef<HTMLDialogElement>(null)
   const syncDialog = useRef<HTMLDialogElement>(null)
 
@@ -163,6 +183,23 @@ export function AuthGate({ auth, children }: AuthGateProps) {
     setLedgerVersion((value) => value + 1)
   }
 
+  async function deleteServerData(account: Account) {
+    if (deleteConfirmation !== 'DELETE' || deleteBusy || syncBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    setDeleteMessage('')
+    try {
+      await auth.deleteMyServerData(account.id)
+      setDeleteMessage('Server ledger data and attachment files were deleted. Browser-local records and sign-in were not changed.')
+      setDeleteConfirmation('')
+      setDeleteRequested(false)
+    } catch (reason) {
+      setDeleteError(errorMessage(reason))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
   if (access.status === 'allowed') {
     return (
       <>
@@ -178,10 +215,10 @@ export function AuthGate({ auth, children }: AuthGateProps) {
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 8h5m-2.5-2.5v5" /></svg>
               <span>Access</span>
             </button>
-            <button className="secondary account-icon-button" aria-label="Open sync controls" title="Sync"
-              onClick={() => setSyncOpen(true)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
-              <span>Sync</span>
+            <button className="secondary account-icon-button" aria-label="Open backup and export" title="Backup"
+              onClick={() => window.dispatchEvent(new Event('ledger-open-export'))}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" /></svg>
+              <span>Backup</span>
             </button>
             <button className="secondary account-icon-button" aria-label="Refresh ledger" title="Refresh ledger"
               onClick={refreshLedger}>
@@ -204,6 +241,32 @@ export function AuthGate({ auth, children }: AuthGateProps) {
           </div>
           <p>Signed in as <strong>{access.account.email}</strong>. Records stay in this browser until you explicitly complete manual cloud-sync setup.</p>
           <p className="account-private-note">This is a browser-local ledger, separate for each account. Anyone with access to this browser profile can view it. Keep a full backup somewhere separate from this device.</p>
+          <section className="account-delete-data" aria-label="Delete server data">
+            <h3>Delete server data</h3>
+            <p>This permanently deletes this account’s cloud ledger records and loan attachment files. It does not delete this browser’s local records, your sign-in, or downloaded exports. Local records remain and could be uploaded again if you sync later.</p>
+            {syncBusy && <p className="storage-note" role="status">Wait for synchronization to finish before deleting server data.</p>}
+            {!deleteRequested && <button className="delete-button" disabled={deleteBusy || syncBusy}
+              onClick={() => { setDeleteRequested(true); setDeleteError(''); setDeleteMessage('') }}>
+              Delete my server data
+            </button>}
+            {deleteRequested && <form onSubmit={(event) => { event.preventDefault(); void deleteServerData(access.account) }}>
+              <p className="storage-note">This cannot be undone. Type <strong>DELETE</strong> to confirm.</p>
+              <label htmlFor="delete-server-data-confirmation">Confirmation</label>
+              <input id="delete-server-data-confirmation" autoComplete="off" value={deleteConfirmation}
+                disabled={deleteBusy} onChange={(event) => setDeleteConfirmation(event.target.value)} />
+              <div className="invite-admin-actions">
+                <button className="delete-button" disabled={deleteBusy || syncBusy || deleteConfirmation !== 'DELETE'}>
+                  {deleteBusy ? 'Deleting...' : 'Permanently delete server data'}
+                </button>
+                <button type="button" className="secondary" disabled={deleteBusy} onClick={() => {
+                  setDeleteRequested(false)
+                  setDeleteConfirmation('')
+                }}>Cancel</button>
+              </div>
+            </form>}
+            {deleteError && <p className="error" role="alert">{deleteError}</p>}
+            {deleteMessage && <p role="status">{deleteMessage}</p>}
+          </section>
         </dialog>
         <dialog ref={syncDialog} className="account-dialog account-sync-dialog" aria-labelledby="sync-dialog-title"
           onCancel={(event) => { event.preventDefault(); setSyncOpen(false) }}
@@ -212,12 +275,15 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             <h2 id="sync-dialog-title">Sync</h2>
             <button className="text-button" aria-label="Close sync controls" onClick={() => setSyncOpen(false)}>Close</button>
           </div>
-          <CloudSync auth={auth} account={access.account} onBusy={setSyncBusy} onApplied={syncApplied} />
+          <CloudSync auth={auth} account={access.account} onBusy={setSyncBusy} onApplied={syncApplied}
+            onOverview={updateSyncOverview} />
         </dialog>
         {syncBusy && <p className="account-sync-lock" role="status">Ledger temporarily locked while first-sync setup or synchronization completes.</p>}
         <div key={access.account.id}>
           {syncBusy ? null : <div key={ledgerVersion}>
-            {typeof children === 'function' ? children(access.account) : children}
+            {typeof children === 'function'
+              ? children(access.account, { syncOverview, openSync })
+              : children}
           </div>}
         </div>
       </>

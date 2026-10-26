@@ -4,6 +4,7 @@ import {
   calculateEquityProjection,
   calculateCurrentPortfolioValue,
   calculateLongestSIPStreak,
+  calculatePortfolioExpectedReturn,
   calculatePortfolioEstimate,
   calculateMonthlyOutlook,
   contributionDefaults,
@@ -85,6 +86,23 @@ describe('Equity SIP calculations', () => {
     expect(calculateCurrentPortfolioValue(null, [])).toBeNull()
   })
 
+  it('weights expected return using the latest valuation and only later SIPs', () => {
+    const portfolio = {
+      current_value_paise: 23000000,
+      valuation_date: '2026-09-01',
+      annual_growth_percent: 8,
+      funds: [{ id: 'fund-a', name: 'Fund A', monthly_amount_paise: 7000000, annual_growth_percent: 12 }],
+      schedule_end_month: null,
+    }
+    const contributions = [
+      { id: 'before', date: '2026-08-01', amount_paise: 5000000, allocations: [{ fundId: 'fund-a', amount_paise: 5000000 }], created_at: '', updated_at: '' },
+      { id: 'after', date: '2026-09-15', amount_paise: 7000000, allocations: [{ fundId: 'fund-a', amount_paise: 7000000 }], created_at: '', updated_at: '' },
+    ]
+    expect(calculateCurrentPortfolioValue(portfolio, contributions)).toBe(30000000n)
+    expect(calculatePortfolioExpectedReturn(portfolio, contributions)).toBeCloseTo(8.9333, 3)
+    expect(calculatePortfolioExpectedReturn(null, contributions)).toBeNull()
+  })
+
   it('counts the longest uninterrupted monthly SIP streak across all retained records', () => {
     const entries = ['2024-11-01', '2024-12-01', '2025-01-01', '2025-03-01', '2025-03-20']
       .map((date, index) => ({
@@ -95,7 +113,7 @@ describe('Equity SIP calculations', () => {
     expect(calculateLongestSIPStreak([])).toBe(0)
   })
 
-  it('estimates the existing portfolio and fund SIPs with their separate annual rates', () => {
+  it('compounds scheduled SIP contributions using their separate annual rates', () => {
     const points = calculatePortfolioEstimate({
       current_value_paise: 100000, valuation_date: '2026-10-01',
       annual_growth_percent: 0,

@@ -27,9 +27,14 @@ import type { InsuranceInput, InsurancePolicy } from '../types/insurance'
 import { validateInsurance } from './insurance'
 import { getLedgerDatabaseName, isCurrentLedgerDatabaseName } from './storageScope'
 
+function notifySyncQueueChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ledger-sync-queue-changed'))
+}
+
 interface LedgerDatabase extends DBSchema {
   syncControl: { key: string; value: SyncControl }
   syncOutbox: { key: number; value: PendingLedgerWrite }
+  syncExcluded: { key: string; value: { key: string; collection: BackupStoreName; record_id: string } }
   insurancePolicies: { key: string; value: InsurancePolicy }
   chits: { key: string; value: Chit }
   homeLoans: { key: HomeLoan['id']; value: HomeLoan }
@@ -78,8 +83,9 @@ export function createId(): string {
 
 async function connect(databaseName: string) {
   const resolvedName = databaseName === DATABASE_NAME ? getLedgerDatabaseName() : databaseName
-  const database = await openDB<LedgerDatabase>(resolvedName, 14, {
+  const database = await openDB<LedgerDatabase>(resolvedName, 15, {
     async upgrade(database, oldVersion, _newVersion, transaction) {
+      if (oldVersion < 15) database.createObjectStore('syncExcluded')
       if (oldVersion < 14) database.createObjectStore('syncControl')
       if (oldVersion < 13) database.createObjectStore('syncOutbox', { autoIncrement: true })
       if (oldVersion < 1) {
@@ -543,36 +549,58 @@ export function createCardRepository(databaseName = DATABASE_NAME) {
       } finally { db.close() }
     },
     async savePayment(input: CardPaymentInput, original?: CardPayment) {
-      if (!isValidDate(`${input.month}-01`) || input.month > todayLocal().slice(0, 7)) throw new Error('Choose a valid month, not in the future.')
-      if (!isValidDate(input.date) || input.date > todayLocal()) throw new Error('Choose a valid payment date on or before today.')
-      validateCardPaymentAmount(input.amount_paise)
+      return (await this.savePayments([{ input, original }]))[0]
+    },
+    async savePayments(changes: Array<{ input: CardPaymentInput; original?: CardPayment }>) {
+      if (!changes.length) return []
+      const keys = new Set<string>()
+      const originalIds = new Set<string>()
+      for (const { input, original } of changes) {
+        if (!isValidDate(`${input.month}-01`) || input.month > todayLocal().slice(0, 7)) throw new Error('Choose a valid month, not in the future.')
+        if (!isValidDate(input.date) || input.date > todayLocal()) throw new Error('Choose a valid payment date on or before today.')
+        validateCardPaymentAmount(input.amount_paise)
+        const key = `${input.cardId}:${input.month}`
+        if (keys.has(key)) throw new Error('Only one payment per card and month can be saved.')
+        keys.add(key)
+        if (original && originalIds.has(original.id)) throw new Error('A payment cannot be edited more than once in the same save.')
+        if (original) originalIds.add(original.id)
+      }
       const db = await connect(databaseName)
       try {
         return await withQueuedWrite(db, ['creditCards', 'cardPayments', 'transactions'], async (tx) => {
-          const card = await tx.objectStore('creditCards').get(input.cardId)
-          const current = original ? await tx.objectStore('cardPayments').get(original.id) : undefined
-          const duplicate = await tx.objectStore('cardPayments').index('cardMonth').get([input.cardId, input.month])
-          const linked = original ? await tx.objectStore('transactions').get(original.id) : undefined
-          let error = ''
-          if (!card) error = 'Card no longer exists. Reload cards.'
-          else if (original && (!current || current.updated_at !== original.updated_at)) error = 'This payment changed in another tab. Cancel and reload cards.'
-          else if (duplicate && duplicate.id !== original?.id) error = 'This card already has a payment for that month. Edit the existing payment.'
-          else if (original && (!linked || linked.card_payment_id !== original.id)) error = 'Linked expense is missing or invalid. Recovery is needed before editing.'
-          if (error || !card) throw new Error(error)
-          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-          const payment: CardPayment = { ...input, id: original?.id ?? createId(), updated_at: timestamp }
-          const expense: Transaction = {
-            id: payment.id, card_payment_id: payment.id, type: 'expense',
-            amount_paise: input.amount_paise, category: 'Credit Card',
-            description: `${card.name} card payment - ${input.month}`,
-            transaction_date: input.date, created_at: linked?.created_at ?? timestamp, updated_at: timestamp,
+          const cards = tx.objectStore('creditCards')
+          const payments = tx.objectStore('cardPayments')
+          const transactions = tx.objectStore('transactions')
+          const saved: CardPayment[] = []
+          const writes: Promise<unknown>[] = []
+          for (const { input, original } of changes) {
+            const card = await cards.get(input.cardId)
+            const current = original ? await payments.get(original.id) : undefined
+            const duplicate = await payments.index('cardMonth').get([input.cardId, input.month])
+            const linked = original ? await transactions.get(original.id) : undefined
+            let error = ''
+            if (!card) error = 'Card no longer exists. Reload cards.'
+            else if (original && (!current || current.updated_at !== original.updated_at)) error = 'This payment changed in another tab. Cancel and reload cards.'
+            else if (duplicate && duplicate.id !== original?.id) error = 'This card already has a payment for that month. Edit the existing payment.'
+            else if (original && (!linked || linked.card_payment_id !== original.id)) error = 'Linked expense is missing or invalid. Recovery is needed before editing.'
+            if (error || !card) throw new Error(error)
+            const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+            const payment: CardPayment = { ...input, id: original?.id ?? createId(), updated_at: timestamp }
+            const expense: Transaction = {
+              id: payment.id, card_payment_id: payment.id, type: 'expense',
+              amount_paise: input.amount_paise, category: 'Credit Card',
+              description: `${card.name} card payment - ${input.month}`,
+              transaction_date: input.date, created_at: linked?.created_at ?? timestamp, updated_at: timestamp,
+            }
+            validateInput(expense)
+            saved.push(payment)
+            writes.push(
+              Promise.resolve().then(() => payments.put(payment)),
+              Promise.resolve().then(() => transactions.put(expense)),
+            )
           }
-          validateInput(expense)
-          await Promise.all([
-            Promise.resolve().then(() => tx.objectStore('cardPayments').put(payment)),
-            Promise.resolve().then(() => tx.objectStore('transactions').put(expense)),
-          ])
-          return payment
+          await Promise.all(writes)
+          return saved
         })
       } finally { db.close() }
     },
@@ -799,8 +827,7 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
       }
     },
 
-    async setFundSkippedMonth(
-      fundId: string,
+    async setAllFundsSkippedMonth(
       month: string,
       skipped: boolean,
       original: EquityPortfolio,
@@ -816,24 +843,21 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
           if (!current || current.updated_at !== original.updated_at) {
             throw new Error('This portfolio changed in another tab. Reload SIP before changing a skipped month.')
           }
-          const fund = current.funds.find((item) => item.id === fundId)
-          if (!fund || fund.monthly_amount_paise === null) {
-            throw new Error('This fund no longer has a monthly SIP plan. Reload SIP.')
-          }
-          const skippedMonths = new Set(fund.skipped_months ?? [])
-          if (skipped) skippedMonths.add(month)
-          else skippedMonths.delete(month)
-          const nextSkippedMonths = [...skippedMonths].sort()
-          if (nextSkippedMonths.length === (fund.skipped_months ?? []).length
-            && nextSkippedMonths.every((value, index) => value === (fund.skipped_months ?? [])[index])) {
+          const activeFunds = current.funds.filter((fund) => fund.monthly_amount_paise !== null)
+          if (!activeFunds.length) throw new Error('No regular SIP funds are set up.')
+          if (activeFunds.every((fund) => (fund.skipped_months ?? []).includes(month) === skipped)) {
             return current
           }
           const timestamp = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
           const portfolio: EquityPortfolio = {
             ...current,
-            funds: current.funds.map((item) => item.id === fundId
-              ? { ...item, skipped_months: nextSkippedMonths }
-              : item),
+            funds: current.funds.map((fund) => {
+              if (fund.monthly_amount_paise === null) return fund
+              const skippedMonths = new Set(fund.skipped_months ?? [])
+              if (skipped) skippedMonths.add(month)
+              else skippedMonths.delete(month)
+              return { ...fund, skipped_months: [...skippedMonths].sort() }
+            }),
             updated_at: timestamp,
           }
           validateSavedPortfolio(portfolio)
@@ -1019,14 +1043,19 @@ function chitInvestments(chit: Chit) {
   return chitSchedule(chit).filter((entry) => entry.month <= chit.posted_through && entry.amount_paise > 0)
     .map((entry) => ({
       id: `chit:${chit.id}:${entry.month}`, chit_id: chit.id, type: 'investment' as const,
-      category: 'Chit fund', description: `${chit.name} installment (assumed paid)`,
+      category: 'Chit fund', description: chit.payment_tracking === 'explicit'
+        ? `${chit.name} installment payment` : `${chit.name} installment (assumed paid)`,
       transaction_date: `${entry.month}-01`, amount_paise: entry.amount_paise,
     }))
 }
 
 function validateSavedChit(chit: Chit, today: string) {
   validateChit(chit, today)
-  if (!chit.id || !isValidDate(`${chit.posted_through}-01`) || chit.posted_through > today.slice(0, 7)
+  if (!chit.id || (chit.posted_through !== '' && (!isValidDate(`${chit.posted_through}-01`)
+      || chit.posted_through > today.slice(0, 7)))
+    || (chit.payment_tracking !== undefined && chit.payment_tracking !== 'explicit')
+    || (chit.payment_tracking === 'explicit' && chit.posted_through
+      && (chit.posted_through < chit.start_month || chit.posted_through > chit.end_month))
     || !Number.isFinite(Date.parse(chit.created_at)) || !Number.isFinite(Date.parse(chit.updated_at))) {
     throw new Error('Invalid saved chit. Do not clear browser data; recovery is needed.')
   }
@@ -1070,13 +1099,12 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
         return await withQueuedWrite(db, ['chits', 'transactions'], async (tx) => {
           const current = await tx.objectStore('chits').getAll()
           for (const chit of current) validateSavedChit(chit, today)
-          const month = today.slice(0, 7)
-          const next = current.map((chit) => chit.posted_through === month ? chit : {
-            ...chit, posted_through: month,
+          const next = current.map((chit) => chit.payment_tracking === 'explicit' ? chit : {
+            ...chit, posted_through: '', payment_tracking: 'explicit' as const,
             updated_at: new Date(Math.max(Date.now(), Date.parse(chit.updated_at) + 1)).toISOString(),
-        })
-        await reconcileChits(tx, current, next)
-        return next.sort((a, b) => a.start_month.localeCompare(b.start_month) || a.name.localeCompare(b.name))
+          })
+          await reconcileChits(tx, current, next)
+          return next.sort((a, b) => a.start_month.localeCompare(b.start_month) || a.name.localeCompare(b.name))
         })
       } finally { db.close() }
     },
@@ -1091,10 +1119,61 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           if (original && (!current || current.updated_at !== original.updated_at)) {
             throw new Error('This chit changed in another tab. Cancel and reload Chits.')
           }
+          if (current?.payment_tracking === 'explicit' && current.posted_through
+            && validated.start_month !== current.start_month) {
+            throw new Error('The chit start month cannot change after installment payments have been recorded.')
+          }
+          if (current?.payment_tracking === 'explicit' && current.posted_through
+            && validated.end_month < current.posted_through) {
+            throw new Error('The chit end month cannot be before an already paid installment.')
+          }
+          if (current?.payment_tracking === 'explicit' && current.posted_through
+            && chitSchedule(validated).some((entry) => entry.month <= current.posted_through && entry.amount_paise <= 0)) {
+            throw new Error('A confirmed payment must keep a positive installment amount.')
+          }
           const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
           const saved: Chit = {
-            ...validated, id: current?.id ?? createId(), posted_through: todayLocal().slice(0, 7),
+            ...validated, id: current?.id ?? createId(),
+            posted_through: current?.payment_tracking === 'explicit' ? current.posted_through : '',
+            payment_tracking: 'explicit',
             created_at: current?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
+          return saved
+        })
+      } finally { db.close() }
+    },
+    async pay(original: Chit, month: string, amountPaise: number): Promise<Chit> {
+      if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+        throw new Error('Enter a positive installment payment amount.')
+      }
+      const db = await connect(databaseName)
+      try {
+        return await withQueuedWrite(db, ['chits', 'transactions'], async (tx) => {
+          const all = await tx.objectStore('chits').getAll()
+          for (const chit of all) validateSavedChit(chit, todayLocal())
+          const current = original ? all.find((chit) => chit.id === original.id) : undefined
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This chit changed in another tab. Cancel and reload Chits.')
+          }
+          if (current.payment_tracking !== 'explicit') {
+            throw new Error('Reload Chits before recording a payment.')
+          }
+          const nextInstallment = chitSchedule(current).find((entry) => entry.month > current.posted_through)
+          if (!nextInstallment || nextInstallment.month !== month) {
+            throw new Error(`Pay the next unpaid installment${nextInstallment ? ` (${nextInstallment.month})` : ''} before moving on.`)
+          }
+          if (month > todayLocal().slice(0, 7)) {
+            throw new Error('A future chit installment cannot be recorded as paid.')
+          }
+          const overrides = new Map(current.overrides.map((entry) => [entry.month, entry.amount_paise]))
+          overrides.set(month, amountPaise)
+          const timestamp = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
+          const saved: Chit = {
+            ...current,
+            overrides: [...overrides].map(([entryMonth, amount_paise]) => ({ month: entryMonth, amount_paise })),
+            posted_through: month,
+            updated_at: timestamp,
           }
           await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
           return saved
@@ -1393,7 +1472,9 @@ function validateBackupRecord(storeName: BackupStoreName, record: BackupRecord) 
       break
     case 'chits':
       validateDomain<ChitInput>(validateChit)
-      if (typeof record.posted_through !== 'string' || !isValidDate(`${record.posted_through}-01`)) {
+      if (typeof record.posted_through !== 'string'
+        || (record.posted_through !== '' && !isValidDate(`${record.posted_through}-01`))
+        || (record.payment_tracking !== undefined && record.payment_tracking !== 'explicit')) {
         throw new Error('The backup contains an invalid chit posting month.')
       }
       requireTimestamps('created_at', 'updated_at')
@@ -1643,7 +1724,9 @@ function pendingWrite(changes: LedgerWriteChange[], attachments: PendingAttachme
 
 type QueuedTransaction = IDBPTransaction<LedgerDatabase, (BackupStoreName | 'syncOutbox' | 'syncControl')[], 'readwrite'>
 
-async function abortQueuedWrite(transaction: QueuedTransaction, reason: unknown): Promise<never> {
+async function abortQueuedWrite<
+  Stores extends (BackupStoreName | 'syncOutbox' | 'syncControl' | 'syncExcluded')[],
+>(transaction: IDBPTransaction<LedgerDatabase, Stores, 'readwrite'>, reason: unknown): Promise<never> {
   try {
     transaction.abort()
   } catch (abortReason) {
@@ -1715,6 +1798,7 @@ async function withQueuedWrite<R>(
     }
     const committed = await completion
     if (!committed.ok) throw committed.reason
+    if (changes.length || attachments.length) notifySyncQueueChanged()
     return result
   } catch (reason) {
     return abortQueuedWrite(transaction, reason)
@@ -1860,6 +1944,8 @@ export interface SyncControl {
     source: 'local' | 'cloud'
     expected: import('./sync').CloudSnapshot
     records: LocalSyncRecord[]
+    excludedRecords?: { collection: BackupStoreName; record_id: string }[]
+    uploadDocuments?: string[]
     checkpoint: string
     desired: import('./sync').RemoteChange[] | null
   }
@@ -1908,7 +1994,7 @@ export function createSyncControlRepository(databaseName = DATABASE_NAME) {
         }
         const pending = await tx.objectStore('syncOutbox').getAll()
         await tx.done
-        return { records, checkpoint: setupFingerprint(records, pending) }
+        return { records, pending, checkpoint: setupFingerprint(records, pending) }
       } finally { database.close() }
     },
     async stage(setup: NonNullable<SyncControl['setup']>): Promise<void> {
@@ -1917,7 +2003,7 @@ export function createSyncControlRepository(databaseName = DATABASE_NAME) {
     async finish(records: LocalSyncRecord[], checkpoint: string, control: SyncControl, replace = true): Promise<void> {
       validateSyncRecords(records)
       const database = await connect(databaseName)
-      const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl'], 'readwrite')
+      const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl', 'syncExcluded'], 'readwrite')
       const done = tx.done.then(() => ({ ok: true as const }), (reason: unknown) => ({ ok: false as const, reason }))
       try {
         const current: LocalSyncRecord[] = []
@@ -1933,6 +2019,11 @@ export function createSyncControlRepository(databaseName = DATABASE_NAME) {
           for (const collection of BACKUP_STORE_NAMES) await tx.objectStore(collection).clear()
           for (const { collection, record } of records) await tx.objectStore(collection).add(record as never)
           await tx.objectStore('syncOutbox').clear()
+          await tx.objectStore('syncExcluded').clear()
+          for (const excluded of existing?.setup?.excludedRecords ?? []) {
+            const key = JSON.stringify([excluded.collection, excluded.record_id])
+            await tx.objectStore('syncExcluded').put({ ...excluded, key }, key)
+          }
         }
         await tx.objectStore('syncControl').put(control, 'primary')
         const result = await done
@@ -1990,6 +2081,10 @@ export function createSyncSetupRepository(databaseName = DATABASE_NAME) {
   }
 
   return {
+    async snapshot(): Promise<{ records: LocalSyncRecord[]; pending: PendingLedgerWrite[] }> {
+      const { records, pending } = await readState()
+      return { records, pending }
+    },
     async status(): Promise<SyncSetupStatus> {
       const { records, pending } = await readState()
       return status(records, pending)
@@ -2032,10 +2127,11 @@ export function createLocalSyncStore(databaseName = DATABASE_NAME) {
         return syncStateFingerprint(records)
       } finally { database.close() }
     },
-    async replace(records: LocalSyncRecord[], checkpoint: string): Promise<void> {
+    async replace(records: LocalSyncRecord[], checkpoint: string, cloudKeys: string[] = []): Promise<void> {
       validateSyncRecords(records)
       const database = await connect(databaseName)
-      const scope: (BackupStoreName | 'syncOutbox' | 'syncControl')[] = [...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl']
+      const scope: (BackupStoreName | 'syncOutbox' | 'syncControl' | 'syncExcluded')[] =
+        [...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl', 'syncExcluded']
       const tx = database.transaction(scope, 'readwrite')
       const completion = tx.done.then(() => ({ ok: true as const }), (reason: unknown) => ({ ok: false as const, reason }))
       try {
@@ -2052,10 +2148,28 @@ export function createLocalSyncStore(databaseName = DATABASE_NAME) {
         if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(database.name)) {
           throw new Error('The signed-in account changed during download. Local records were not changed.')
         }
+        const cloudKeysSet = new Set(cloudKeys)
+        const retainedExcluded: LocalSyncRecord[] = []
+        const retainedMarkers: { key: string; collection: BackupStoreName; record_id: string }[] = []
+        const existingByKey = new Map(existing.map(({ collection, record }) => [
+          JSON.stringify([collection, recordKey(collection, record)]), { collection, record },
+        ]))
+        for (const marker of await tx.objectStore('syncExcluded').getAll()) {
+          if (cloudKeysSet.has(marker.key)) continue
+          const localRecord = existingByKey.get(marker.key)
+          if (!localRecord) continue
+          retainedExcluded.push(localRecord)
+          retainedMarkers.push(marker)
+        }
         for (const collection of BACKUP_STORE_NAMES) await tx.objectStore(collection).clear()
-        for (const { collection, record } of records) await tx.objectStore(collection).add(record as never)
+        for (const { collection, record } of [...records, ...retainedExcluded]) {
+          await tx.objectStore(collection).add(record as never)
+        }
+        await tx.objectStore('syncExcluded').clear()
+        for (const marker of retainedMarkers) await tx.objectStore('syncExcluded').put(marker, marker.key)
         const committed = await completion
         if (!committed.ok) throw committed.reason
+        notifySyncQueueChanged()
       } catch (reason) {
         return await abortQueuedWrite(tx, reason)
       } finally { database.close() }
@@ -2106,6 +2220,7 @@ export function createLocalWriteQueue(databaseName = DATABASE_NAME) {
           await cursor.delete()
           const committed = await completion
           if (!committed.ok) throw committed.reason
+          notifySyncQueueChanged()
         } catch (reason) {
           // Abort before surfacing mismatched acknowledgments; retain all pending bytes.
           try { transaction.abort() } catch (abortReason) {
@@ -2141,6 +2256,7 @@ export function createLocalWriteQueue(databaseName = DATABASE_NAME) {
           await transaction.objectStore('syncOutbox').add(pending)
           const committed = await completion
           if (!committed.ok) throw committed.reason
+          notifySyncQueueChanged()
           return pending
         } catch (reason) {
           return await abortQueuedWrite(transaction, reason)

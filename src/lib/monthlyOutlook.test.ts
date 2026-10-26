@@ -51,11 +51,13 @@ describe('selected month outlook', () => {
     expect(defaultOutlookMonth(loaded, '2026-10-02')).toBe('2026-11')
   })
 
-  it('selects an upcoming insurance renewal month when it is within 60 days', () => {
+  it('keeps the normal Outlook month selection when an insurance renewal is within 60 days', () => {
     const loaded = data()
     loaded.insurance = [{ date: '2026-12-20', amount_paise: 200000 }]
     loaded.loans = []
-    expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-12')
+    expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-11')
+    expect(defaultOutlookMonth(loaded, '2026-10-07')).toBe('2026-10')
+    expect(defaultOutlookMonth(loaded, '2026-10-08')).toBe('2026-11')
   })
 
   it('shows only recorded outflows in past months and excludes income', () => {

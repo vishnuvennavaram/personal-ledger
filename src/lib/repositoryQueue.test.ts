@@ -162,28 +162,35 @@ describe('repository saves and automatic local queue', () => {
     }
   })
 
-  it('queues chit posting, corrections and closure including payout and investment tombstones', async () => {
+  it('queues explicit chit payments, corrections and closure with linked tombstones', async () => {
     const chits = createChitRepository(name)
     const saved = await chits.save(chitInput({ end_month: '2026-11' }))
     const count = (await queue.list()).length
     await chits.list()
     expect(await queue.list()).toHaveLength(count)
-    const edited = await chits.save({ ...saved, overrides: [{ month: '2026-08', amount_paise: 0 }] }, saved)
+    const paid = await chits.pay(saved, '2026-08', 1000000)
     expect((await lastWrite()).changes).toEqual(expect.arrayContaining([
-      { collection: 'transactions', record_id: `chit:${saved.id}:2026-08`, data: null, deleted: true },
+      expect.objectContaining({ collection: 'transactions', record_id: `chit:${saved.id}:2026-08`, deleted: false }),
+    ]))
+    const edited = await chits.save({ ...paid, overrides: [{ month: '2026-08', amount_paise: 1200000 }] }, paid)
+    expect((await lastWrite()).changes).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        collection: 'transactions', record_id: `chit:${saved.id}:2026-08`, deleted: false,
+        data: expect.objectContaining({ amount_paise: 1200000 }),
+      }),
     ]))
     vi.setSystemTime(new Date('2026-11-30T12:00:00Z'))
-    const posted = (await chits.list())[0]
-    expect((await lastWrite()).changes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ collection: 'transactions', record_id: `chit:${edited.id}:2026-11`, deleted: false }),
-    ]))
-    const payout = await chits.close(posted, 6000000, '2026-11-30')
+    const stillUnpaid = (await chits.list())[0]
+    expect(stillUnpaid).toEqual(edited)
+    const payout = await chits.close(stillUnpaid, 6000000, '2026-11-30')
     const closed = await lastWrite()
     expect(closed.changes).toEqual(expect.arrayContaining([
       { collection: 'chits', record_id: saved.id, data: null, deleted: true },
       { collection: 'transactions', record_id: payout.id, data: payout, deleted: false },
     ]))
-    expect(closed.changes.filter((change) => change.collection === 'transactions' && change.deleted)).toHaveLength(3)
+    expect(closed.changes).toEqual(expect.arrayContaining([
+      { collection: 'transactions', record_id: `chit:${saved.id}:2026-08`, data: null, deleted: true },
+    ]))
   })
 
   it('queues insurance premium edits and removed linked expenses atomically', async () => {

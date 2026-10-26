@@ -12,6 +12,7 @@ export interface ChitInput {
 export interface Chit extends ChitInput {
   id: string
   posted_through: string
+  payment_tracking?: 'explicit'
   created_at: string
   updated_at: string
 }

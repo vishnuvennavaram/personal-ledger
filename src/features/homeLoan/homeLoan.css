@@ -6,11 +6,12 @@
 .loan-type-actions { flex-wrap: nowrap; margin: 0; }
 .loan-type-actions button { min-width: 44px; min-height: 42px; padding: 9px 13px; }
 .loan-type-actions button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.loan-title-actions > div { display: flex; gap: 4px; }
-.loan-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 9px; }
+.loan-title-actions > .loan-title-action-buttons { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+.loan-title-actions > .loan-title-action-buttons > .loan-icon-button { display: inline-flex; flex: 0 0 40px; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 40px; padding: 9px; }
 .loan-icon-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .editor-dialog .home-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
 .home-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
+.home-delete-dialog > .delete-button { width: 100%; margin-top: 8px; }
 .home-workspace .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .home-chart { width: 100%; overflow-x: auto; }
 .home-chart svg { display: block; width: 100%; min-width: 320px; }
@@ -21,7 +22,9 @@
 .home-workspace details > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
 @media (max-width: 600px) {
   .home-workspace .welcome { flex-wrap: wrap; }
-  .home-workspace .equity-section-heading { align-items: flex-start; flex-wrap: wrap; }
+  .home-workspace .equity-section-heading.loan-title-actions { align-items: center; flex-direction: row; flex-wrap: nowrap; }
+  .home-workspace .loan-title-actions > h2 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .home-workspace .loan-title-actions > .loan-title-action-buttons { flex: 0 0 auto; width: auto; }
   .home-workspace .equity-history-row { align-items: flex-start; flex-wrap: wrap; }
   .loans-page-heading { align-items: flex-start; flex-direction: row; }
   .loan-type-actions { gap: 5px; }

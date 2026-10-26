@@ -128,7 +128,11 @@ export interface UploadQueue {
 
 export interface SyncLocalStore {
   checkpoint(): Promise<string>
-  replace(records: { collection: RemoteChange['collection']; record: Record<string, unknown> }[], checkpoint: string): Promise<void>
+  replace(
+    records: { collection: RemoteChange['collection']; record: Record<string, unknown> }[],
+    checkpoint: string,
+    cloudKeys?: string[],
+  ): Promise<void>
 }
 
 export async function synchronizeAccount(
@@ -138,9 +142,11 @@ export async function synchronizeAccount(
   const uploaded = await uploadPendingWrites(ownerId, queue, transport, checkAccount)
   checkAccount()
   const checkpoint = await local.checkpoint()
-  const records = await downloadCloudSnapshot(ownerId, transport, checkAccount)
+  const snapshot = validateCloudSnapshot(await transport.snapshot(), ownerId)
+  const records = await downloadCloudSnapshot(ownerId, transport, checkAccount, snapshot)
   checkAccount()
-  await local.replace(records, checkpoint)
+  const cloudKeys = snapshot.records.map(({ collection, record_id }) => JSON.stringify([collection, record_id]))
+  await local.replace(records, checkpoint, cloudKeys)
   return { uploaded }
 }
 

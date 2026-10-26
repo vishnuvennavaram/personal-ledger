@@ -1,86 +1,98 @@
 import { useEffect, useState } from 'react'
-import type { LedgerAuth, LedgerInvite } from '../lib/auth'
+import type { FormEvent } from 'react'
+import type { LedgerAuth } from '../lib/auth'
 import { errorMessage } from '../lib/errors'
 
-export function InviteAdmin({ auth, email }: { auth: LedgerAuth; email: string }) {
-  const [admin, setAdmin] = useState<boolean | null>(null)
-  const [open, setOpen] = useState(false)
-  const [invites, setInvites] = useState<LedgerInvite[]>([])
+type AccessAction = 'approve' | 'revoke'
+
+export function InviteAdmin({ auth, adminAccess }: {
+  auth: LedgerAuth
+  adminAccess?: boolean
+}) {
+  const [verifiedAdmin, setVerifiedAdmin] = useState<boolean | null>(null)
+  const admin = adminAccess ?? verifiedAdmin
+  const [action, setAction] = useState<AccessAction | null>(null)
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [adminCheckFailed, setAdminCheckFailed] = useState(false)
   const [message, setMessage] = useState('')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    if (adminAccess !== undefined) return
     let disposed = false
     void auth.isAdmin().then((allowed) => {
       if (!disposed) {
-        setAdmin(allowed)
+        setVerifiedAdmin(allowed)
         setError('')
+        setAdminCheckFailed(false)
       }
     }).catch((reason: unknown) => {
-      if (!disposed) setError(errorMessage(reason))
+      if (!disposed) {
+        setError(errorMessage(reason))
+        setAdminCheckFailed(true)
+      }
     })
     return () => { disposed = true }
-  }, [auth, retry])
+  }, [auth, adminAccess, retry])
 
-  async function load() {
-    setBusy(true)
+  function chooseAction(next: AccessAction) {
+    setAction(next)
+    setAddress('')
     setError('')
-    try {
-      setInvites(await auth.listInvites())
-      setOpen(true)
-    } catch (reason) {
-      setError(errorMessage(reason))
-    } finally {
-      setBusy(false)
-    }
+    setAdminCheckFailed(false)
+    setMessage('')
   }
 
-  async function update(target: string, active: boolean) {
-    if (!active && !window.confirm(`Revoke access for ${target}? Saved browser records will not be deleted. Access locks on their next membership check, not immediately.`)) return
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!action || !address.trim() || busy) return
+    const target = address.trim().toLowerCase()
     setBusy(true)
     setError('')
+    setAdminCheckFailed(false)
     setMessage('')
     try {
-      await auth.setInvite(target, active)
-      setMessage(`${active ? 'Approved' : 'Revoked'} access for ${target.trim().toLowerCase()}.`)
-      if (active) setAddress('')
-      setInvites(await auth.listInvites())
+      await auth.setInvite(target, action === 'approve')
+      setMessage(`${action === 'approve' ? 'Approved' : 'Revoked'} access for ${target}.`)
+      setAddress('')
     } catch (reason) {
-      setError(errorMessage(reason))
+      setError(`Could not ${action === 'approve' ? 'approve' : 'revoke'} ${target}. ${errorMessage(reason)}`)
     } finally {
       setBusy(false)
     }
   }
 
   return <section className="invite-admin" aria-label="Access administration">
-    {error && <><p className="error" role="alert">{error}</p>
-      <button disabled={busy} onClick={() => {
-        if (admin) void load()
-        else { setError(''); setRetry((value) => value + 1) }
+    {error && <p className="error" role="alert">{error}
+      {adminAccess === undefined && adminCheckFailed && <>{' '}<button className="text-button" onClick={() => {
+        setError('')
+        setAdminCheckFailed(false)
+        setRetry((value) => value + 1)
       }}>Retry administrator check</button></>}
+    </p>}
     {admin === null && !error && <p role="status">Checking administrator access...</p>}
     {admin === false && !error && <p>Administrator access required.</p>}
     {admin && <>
-      <button className="secondary" disabled={busy} onClick={() => open ? setOpen(false) : void load()}>
-        {open ? 'Close member access' : 'Manage member access'}
-      </button>
-      {open && <>
-        <h2>Member access</h2>
-        <p>Approve Google emails here. If Google is in Testing mode, also add them to Google Cloud test users manually. No invitation email is sent.</p>
-        <form onSubmit={(event) => { event.preventDefault(); void update(address, true) }}>
-          <label htmlFor="invite-email">Google email to approve</label>
-          <input id="invite-email" type="email" required maxLength={254} value={address} disabled={busy}
+      <div className="invite-admin-actions">
+        <button className={action === 'approve' ? 'primary' : 'secondary'} disabled={busy}
+          aria-pressed={action === 'approve'} onClick={() => chooseAction('approve')}>Approve member access</button>
+        <button className={action === 'revoke' ? 'primary' : 'secondary'} disabled={busy}
+          aria-pressed={action === 'revoke'} onClick={() => chooseAction('revoke')}>Revoke member access</button>
+      </div>
+      {action && <>
+        <p className="storage-note" role="note">{action === 'approve'
+          ? 'Approval grants this Google account access to the ledger after it signs in. Enter the exact Google email address.'
+          : 'Revocation blocks access at the next membership check. It does not delete the person’s saved browser data or immediately end an active session.'}</p>
+        <form onSubmit={(event) => void submit(event)}>
+          <label htmlFor="member-google-email">Google email</label>
+          <input id="member-google-email" type="email" required maxLength={254} value={address} disabled={busy}
             onChange={(event) => setAddress(event.target.value)} />
-          <button className="primary" disabled={busy}>Approve email</button>
+          <button className={action === 'approve' ? 'primary' : 'delete-button'} disabled={busy}>
+            {busy ? 'Saving...' : action === 'approve' ? 'Approve email' : 'Revoke email'}
+          </button>
         </form>
-        <ul>{invites.map((invite) => <li key={invite.email}>
-          <span>{invite.email} — {invite.active ? 'Approved' : 'Revoked'}</span>
-          {invite.email.toLowerCase() !== email.toLowerCase() && <button className="secondary" disabled={busy}
-            onClick={() => void update(invite.email, !invite.active)}>{invite.active ? 'Revoke' : 'Approve'} {invite.email}</button>}
-        </li>)}</ul>
       </>}
       {message && <p role="status">{message}</p>}
     </>}

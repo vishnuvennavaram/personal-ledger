@@ -12,18 +12,20 @@ import { MonthlyOutlook } from './features/equity/MonthlyOutlook'
 import { HomeLoanWorkspace } from './features/homeLoan/HomeLoanWorkspace'
 import { ChitWorkspace } from './features/chits/ChitWorkspace'
 import { InsuranceWorkspace } from './features/insurance/InsuranceWorkspace'
-import { BackupRestore } from './components/BackupRestore'
+import { LedgerExport } from './components/LedgerExport'
 import { InviteAdmin } from './components/InviteAdmin'
 import type { Account, LedgerAuth } from './lib/auth'
+import type { AuthGateControls } from './components/AuthGate'
 import { useOutsideDismiss } from './lib/useOutsideDismiss'
 import './App.css'
 
 interface AppProps {
   auth?: LedgerAuth
   account?: Account
+  syncControls?: AuthGateControls
 }
 
-function App({ auth, account }: AppProps) {
+function App({ auth, account, syncControls }: AppProps) {
   const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance' | 'admin'>('outlook')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,8 +37,16 @@ function App({ auth, account }: AppProps) {
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [adminCheck, setAdminCheck] = useState<{
+    accountId?: string
+    status: 'checking' | 'allowed' | 'denied' | 'error'
+    error: string
+  }>(() => ({ accountId: account?.id, status: auth && account ? 'checking' : 'denied', error: '' }))
+  const [adminCheckRetry, setAdminCheckRetry] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const deleteDialog = useRef<HTMLDialogElement>(null)
+  const exportDialog = useRef<HTMLDialogElement>(null)
   useOutsideDismiss(dialog, () => setEditor(null), busy)
   useOutsideDismiss(deleteDialog, () => setPendingDelete(null), busy)
 
@@ -69,6 +79,30 @@ function App({ auth, account }: AppProps) {
   }, [load])
 
   useEffect(() => {
+    const openExport = () => {
+      setExportOpen(true)
+    }
+    window.addEventListener('ledger-open-export', openExport)
+    return () => window.removeEventListener('ledger-open-export', openExport)
+  }, [])
+
+  const accountId = account?.id
+  const adminCheckMatchesAccount = !!accountId && adminCheck.accountId === accountId
+  const adminAccess = adminCheckMatchesAccount ? adminCheck.status : auth && account ? 'checking' : 'denied'
+  const adminAccessError = adminCheckMatchesAccount && adminCheck.status === 'error' ? adminCheck.error : ''
+
+  useEffect(() => {
+    if (!auth || !accountId) return
+    let active = true
+    void auth.isAdmin().then((allowed) => {
+      if (active) setAdminCheck({ accountId, status: allowed ? 'allowed' : 'denied', error: '' })
+    }).catch((reason: unknown) => {
+      if (active) setAdminCheck({ accountId, status: 'error', error: errorMessage(reason) })
+    })
+    return () => { active = false }
+  }, [auth, accountId, adminCheckRetry])
+
+  useEffect(() => {
     if (editor !== null) dialog.current?.showModal()
     else dialog.current?.close()
   }, [editor])
@@ -77,6 +111,11 @@ function App({ auth, account }: AppProps) {
     if (pendingDelete) deleteDialog.current?.showModal()
     else deleteDialog.current?.close()
   }, [pendingDelete])
+
+  useEffect(() => {
+    if (exportOpen && !exportDialog.current?.open) exportDialog.current?.showModal()
+    else if (!exportOpen && exportDialog.current?.open) exportDialog.current.close()
+  }, [exportOpen])
 
   async function save(input: TransactionInput) {
     const saved = editor && editor !== 'new'
@@ -105,23 +144,49 @@ function App({ auth, account }: AppProps) {
 
   const categories = [...new Set(transactions.map((item) => item.category))].sort()
   const disabled = busy || loading || !!storageError
+  const visibleWorkspace = workspace === 'admin' && adminAccess !== 'allowed' ? 'outlook' : workspace
 
   return (
     <div className="app-shell">
       <main>
-        <BackupRestore onRestored={() => window.location.reload()} />
+        <dialog ref={exportDialog} className="account-dialog ledger-export-dialog"
+          aria-labelledby="ledger-export-title"
+          onCancel={(event) => { event.preventDefault(); setExportOpen(false) }}
+          onClose={() => setExportOpen(false)}>
+          <div className="account-dialog-heading">
+            <h2 id="ledger-export-title">Export ledger</h2>
+            <button className="text-button" aria-label="Close export options" onClick={() => setExportOpen(false)}>Close</button>
+          </div>
+          <LedgerExport auth={auth} account={account} />
+        </dialog>
+        {auth && account && syncControls && (
+          <div className="sync-quick-actions">
+            {syncControls.syncOverview.pendingOperations > 0 && <button className="primary sync-quick-button"
+              disabled={!online || syncControls.syncOverview.busy}
+              onClick={syncControls.openSync}>
+              {syncControls.syncOverview.busy ? 'Syncing...'
+                : !online ? `${syncControls.syncOverview.pendingOperations} saved locally - offline`
+                  : `Sync needed (${syncControls.syncOverview.pendingOperations} pending)`}
+            </button>}
+          </div>
+        )}
         <nav className="workspace-nav" aria-label="Ledger sections">
-          <button aria-pressed={workspace === 'outlook'} onClick={() => setWorkspace('outlook')}>Monthly Outlook</button>
-          <button aria-pressed={workspace === 'equity'} onClick={() => setWorkspace('equity')}>SIP</button>
-          <button aria-label="Credit Cards" title="Credit Cards" aria-pressed={workspace === 'cards'} onClick={() => setWorkspace('cards')}>CC</button>
-          <button aria-pressed={workspace === 'chits'} onClick={() => setWorkspace('chits')}>Chits</button>
-          <button aria-pressed={workspace === 'home'} onClick={() => setWorkspace('home')}>Loans</button>
-          <button aria-pressed={workspace === 'loans'} onClick={() => setWorkspace('loans')}>P2P</button>
-          <button aria-pressed={workspace === 'insurance'} onClick={() => setWorkspace('insurance')}>Insurance</button>
-          <button aria-pressed={workspace === 'general'} onClick={() => setWorkspace('general')}>Transactions</button>
-          {auth && account && <button aria-pressed={workspace === 'admin'} onClick={() => setWorkspace('admin')}>Admin</button>}
+          <button aria-pressed={visibleWorkspace === 'outlook'} onClick={() => setWorkspace('outlook')}>Monthly Outlook</button>
+          <button aria-pressed={visibleWorkspace === 'equity'} onClick={() => setWorkspace('equity')}>SIP</button>
+          <button aria-label="Credit Cards" title="Credit Cards" aria-pressed={visibleWorkspace === 'cards'} onClick={() => setWorkspace('cards')}>CC</button>
+          <button aria-pressed={visibleWorkspace === 'chits'} onClick={() => setWorkspace('chits')}>Chits</button>
+          <button aria-pressed={visibleWorkspace === 'home'} onClick={() => setWorkspace('home')}>Loans</button>
+          <button aria-pressed={visibleWorkspace === 'loans'} onClick={() => setWorkspace('loans')}>P2P</button>
+          <button aria-pressed={visibleWorkspace === 'insurance'} onClick={() => setWorkspace('insurance')}>Insurance</button>
+          <button aria-pressed={visibleWorkspace === 'general'} onClick={() => setWorkspace('general')}>Transactions</button>
+          {auth && account && adminAccess === 'allowed' && <button aria-pressed={visibleWorkspace === 'admin'} onClick={() => setWorkspace('admin')}>Admin</button>}
         </nav>
-        {workspace === 'general' && (
+        {adminAccess === 'checking' && auth && account && <p role="status">Checking administrator access...</p>}
+        {adminAccessError && <p className="error" role="alert">
+          Could not verify administrator access. {adminAccessError}{' '}
+          <button className="text-button" onClick={() => setAdminCheckRetry((value) => value + 1)}>Retry</button>
+        </p>}
+        {visibleWorkspace === 'general' && (
         <section className="welcome">
           <div className="page-heading-content">
             <div className="page-heading"><h1>Transactions</h1></div>
@@ -134,16 +199,16 @@ function App({ auth, account }: AppProps) {
 
         {!online && <aside className="storage-note offline-label">You appear offline. This page and its saved records remain available. Offline reopening works after the app has loaded online at least once.</aside>}
 
-        {workspace === 'admin' && auth && account ? <section className="admin-workspace" aria-labelledby="admin-title">
+        {visibleWorkspace === 'admin' && adminAccess === 'allowed' && auth && account ? <section className="admin-workspace" aria-labelledby="admin-title">
           <div className="welcome"><h1 id="admin-title">Admin</h1></div>
-          <InviteAdmin auth={auth} email={account.email} />
+          <InviteAdmin auth={auth} adminAccess />
           <p className="storage-note">Hard reset of another user&apos;s data is unavailable here. It requires a server-side, administrator-authorized operation; this browser cannot safely target or delete another account&apos;s records.</p>
-        </section> : workspace === 'loans' ? <LendingWorkspace onTransactionsChanged={() => void load()} /> : workspace === 'cards' ? <CardWorkspace onChanged={reload} />
-          : workspace === 'equity' ? <EquitySipWorkspace onTransactionsChanged={() => void load()} />
-            : workspace === 'home' ? <HomeLoanWorkspace onTransactionsChanged={load} />
-              : workspace === 'chits' ? <ChitWorkspace onTransactionsChanged={load} />
-              : workspace === 'insurance' ? <InsuranceWorkspace onTransactionsChanged={load} />
-              : workspace === 'outlook' ? <MonthlyOutlook /> : <>
+        </section> : visibleWorkspace === 'loans' ? <LendingWorkspace onTransactionsChanged={() => void load()} /> : visibleWorkspace === 'cards' ? <CardWorkspace onChanged={reload} />
+          : visibleWorkspace === 'equity' ? <EquitySipWorkspace onTransactionsChanged={() => void load()} />
+            : visibleWorkspace === 'home' ? <HomeLoanWorkspace onTransactionsChanged={load} />
+              : visibleWorkspace === 'chits' ? <ChitWorkspace onTransactionsChanged={load} />
+              : visibleWorkspace === 'insurance' ? <InsuranceWorkspace onTransactionsChanged={load} />
+              : visibleWorkspace === 'outlook' ? <MonthlyOutlook /> : <>
         {storageError && <div className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loading</button></div>}
         {notice && <p className="notice" role="status">{notice}</p>}
         {loading ? <p className="loading" role="status">Opening your local ledger...</p> : !storageError && (

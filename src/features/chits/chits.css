@@ -8,11 +8,12 @@
 .editor-dialog .chit-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
 .chit-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
 .chit-workspace .section-heading { flex-wrap: wrap; }
-.chit-input-table { min-width: 400px; }
+.chit-input-table { min-width: 320px; }
 .chit-input-table td { padding: 8px 4px; }
 .chit-input-table input { min-width: 0; width: 100%; }
 .chit-input-table th:first-child { width: 40px; }
-.chit-input-table td:nth-child(2) { width: 45%; }
+.chit-input-table th:nth-child(2), .chit-input-table td:nth-child(2) { width: 76px; }
+.chit-input-month { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .chit-list-item { margin-bottom: 12px; }
 .chit-item-line { display: flex; align-items: center; gap: 8px; }
 .chit-item-line h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 1rem; }
@@ -21,3 +22,33 @@
 .chit-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 10px; }
 .chit-icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chit-completed { margin: 2px 0 0; font-size: .75rem; color: #637067; }
+.chit-section-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chit-management-toolbar { margin-bottom: 12px; }
+.chit-section-actions button { min-height: 42px; }
+.chit-total-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0 0 12px; padding: 14px 16px; }
+.chit-total-card h2 { grid-column: 1 / -1; margin: 0; font-size: 1rem; }
+.chit-total-metric { display: grid; gap: 4px; }
+.chit-total-metric span { color: #56665c; font-size: .82rem; }
+.chit-total-metric strong { color: var(--accent); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.chit-total-card .chit-total-note { grid-column: 1 / -1; margin: 0; color: #56665c; font-size: .78rem; }
+.chit-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.chit-record-tile .record-tile-metadata { gap: 3px 8px; }
+.chit-record-tile .record-tile-details { grid-template-columns: minmax(0, 1fr); }
+.chit-detail-summary { margin-bottom: 12px; }
+.chit-detail-summary .record-tile-header { align-items: center; }
+.chit-detail-summary .record-tile-title-group { align-items: center; }
+.chit-monthly-payments { margin-bottom: 14px; }
+.chit-monthly-payments h2 { margin: 0 0 12px; font-size: 1rem; }
+.chit-current-month { background: var(--accent-soft); font-weight: 700; }
+.chit-current-month th, .chit-current-month td { color: var(--accent); }
+@media (max-width: 600px) {
+  .chit-section-actions { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .chit-section-actions button { width: 100%; min-height: 44px; padding-inline: 8px; }
+  .chit-total-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .chit-total-card h2, .chit-total-card .chit-total-note { grid-column: auto; }
+  .chit-tile-list { grid-template-columns: minmax(0, 1fr); }
+  .chit-detail-summary .record-tile-header { align-items: stretch; flex-wrap: wrap; }
+  .chit-detail-summary .record-tile-title-group,
+  .chit-detail-summary .record-tile-actions { flex: 1 1 100%; }
+  .chit-detail-summary .record-tile-actions .record-pay-button { width: 100%; }
+}

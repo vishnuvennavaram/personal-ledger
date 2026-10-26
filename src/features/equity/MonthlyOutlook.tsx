@@ -90,7 +90,7 @@ export function MonthlyOutlook() {
       <ul>{data.insuranceReminders.map((reminder) => <li key={`${reminder.policy.id}-${reminder.date}`}>
         <strong>{reminder.policy.name}</strong>
         <span>{formatDate(reminder.date)} · {reminder.daysUntilDue} days</span>
-        <strong>{formatMoney(reminder.amount_paise)}</strong>
+        <strong>{formatMoney(reminder.amount_paise, true)}</strong>
       </li>)}</ul>
     </section>}
     {loading ? <p role="status">Calculating monthly outlook...</p> : loadError ? <>
@@ -99,20 +99,20 @@ export function MonthlyOutlook() {
     </> : trendsOpen && data ? <MonthlyOutflowTrends key={month} rows={monthlyOutlookTrends(data, month)} month={month} />
       : projection && <>
       <section className="summary-grid" aria-label="Monthly projection totals">
-        <article className="summary-card"><p>Total projected</p><strong>{formatMoney(projection.totalOutflow)}</strong></article>
-        <article className="summary-card"><p>Investments</p><strong>{formatMoney(projection.investments)}</strong></article>
-        <article className="summary-card"><p>Expenses</p><strong>{formatMoney(projection.expenses)}</strong></article>
+        <article className="summary-card"><p>Projected outflow</p><strong>{formatMoney(projection.totalOutflow, true)}</strong></article>
+        <article className="summary-card"><p>Investments</p><strong>{formatMoney(projection.investments, true)}</strong></article>
+        <article className="summary-card"><p>Expenses</p><strong>{formatMoney(projection.expenses, true)}</strong></article>
       </section>
       <div className="loan-table-scroll" role="region" aria-label="Selected month breakdown" tabIndex={0}>
         <table className="loan-table"><thead><tr><th scope="col">Section</th><th scope="col">Type</th><th scope="col">Amount</th></tr></thead>
           <tbody>{breakdown.map(([label, type, amount, unpaid]) => <tr key={label}>
             <th scope="row">{label}</th><td>{type}</td><td>
               <span className={unpaid > 0n ? 'outlook-unpaid' : undefined}
-                title={unpaid > 0n ? `${formatMoney(unpaid)} unpaid` : undefined}>
-                {formatMoney(amount)}
-                {unpaid > 0n && <span className="sr-only"> ({formatMoney(unpaid)} unpaid)</span>}
+                title={unpaid > 0n ? `${formatMoney(unpaid, true)} unpaid` : undefined}>
+                {formatMoney(amount, true)}
+                {unpaid > 0n && <span className="sr-only"> ({formatMoney(unpaid, true)} unpaid)</span>}
               </span>
-              {unpaid > 0n && unpaid < amount && <small className="outlook-unpaid-remainder">{formatMoney(unpaid)} unpaid</small>}
+              {unpaid > 0n && unpaid < amount && <small className="outlook-unpaid-remainder">{formatMoney(unpaid, true)} unpaid</small>}
             </td>
           </tr>)}</tbody>
         </table>

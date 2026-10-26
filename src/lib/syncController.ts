@@ -1,18 +1,39 @@
 import {
   createId, createLocalSyncStore, createLocalWriteQueue, createSyncControlRepository,
-  validateSyncRecords, verifySyncBackup,
+  validateSyncRecords,
 } from './db'
-import type { LocalSyncRecord } from './db'
+import type { LocalSyncRecord, PendingLedgerWrite } from './db'
 import {
   attachmentMetadata, blobSha256, downloadCloudSnapshot, synchronizeAccount, validateCloudSnapshot,
 } from './sync'
 import type { CloudSnapshot, RemoteChange, SyncTransport } from './sync'
+import { validateDocument } from './loanDocuments'
+
+function syncKey(collection: string, recordId: string) {
+  return JSON.stringify([collection, recordId])
+}
+
+function getRecordId(record: Record<string, unknown>) {
+  if (typeof record.id !== 'string' || !record.id) throw new Error('A reviewed record is missing its ID.')
+  return record.id
+}
+
+function pendingKeys(pending: PendingLedgerWrite[]) {
+  const keys = new Set<string>()
+  for (const operation of pending) {
+    for (const change of operation.changes) keys.add(syncKey(change.collection, change.record_id))
+    for (const attachment of operation.attachments ?? []) keys.add(syncKey('loanDocuments', attachment.recordId))
+  }
+  return keys
+}
 
 export interface FirstSyncReview {
   local: LocalSyncRecord[]
+  pending: PendingLedgerWrite[]
   cloud: LocalSyncRecord[]
   expected: CloudSnapshot
   checkpoint: string
+  deviceOnlyRecords: number
 }
 
 export function createSyncController(
@@ -38,36 +59,96 @@ export function createSyncController(
       validateSyncRecords(capture.records)
       validateSyncRecords(cloud)
       checkAccount()
-      return { local: capture.records, cloud, expected, checkpoint: capture.checkpoint }
+      const cloudKeys = new Set(expected.records.map((row) => syncKey(row.collection, row.record_id)))
+      const queuedKeys = pendingKeys(capture.pending)
+      const deviceOnlyRecords = capture.records.filter(({ collection, record }) =>
+        !cloudKeys.has(syncKey(collection, getRecordId(record)))
+        && !queuedKeys.has(syncKey(collection, getRecordId(record)))).length
+      return { local: capture.records, pending: capture.pending, cloud, expected, checkpoint: capture.checkpoint, deviceOnlyRecords }
     },
-    async initialize(review: FirstSyncReview, source: 'local' | 'cloud', localBackup: unknown, cloudBackup: unknown) {
-      checkAccount()
-      await Promise.all([verifySyncBackup(localBackup, review.local), verifySyncBackup(cloudBackup, review.cloud)])
+    async initialize(review: FirstSyncReview) {
       checkAccount()
       const operationId = createId()
-      const desired: RemoteChange[] | null = source === 'local' ? [] : null
-      if (desired) {
-        for (const { collection, record } of review.local) {
-          if (collection === 'loanDocuments') {
-            const { id, loanId, name, createdAt, file } = record
-            if (typeof id !== 'string' || typeof loanId !== 'string' || !(file instanceof Blob)) throw new Error('Invalid reviewed attachment.')
-            const metadata = attachmentMetadata({
-              id, loanId, name, createdAt, objectPath: `${ownerId}/${loanId}/${id}/${operationId}`,
-              mimeType: file.type, size: file.size, sha256: await blobSha256(file),
-            }, ownerId)
-            desired.push({ collection, record_id: id, data: { ...metadata }, deleted: false })
-          } else desired.push({ collection, record_id: String(record.id), data: record, deleted: false })
+      const desiredByKey = new Map<string, RemoteChange>()
+      const localByKey = new Map<string, LocalSyncRecord>()
+      for (const row of review.expected.records) {
+        if (!row.deleted && row.data) {
+          desiredByKey.set(syncKey(row.collection, row.record_id), {
+            collection: row.collection, record_id: row.record_id, data: row.data, deleted: false,
+          })
         }
-        const keys = new Set(desired.map((row) => JSON.stringify([row.collection, row.record_id])))
-        const removals = review.expected.records.filter((row) => !row.deleted && !keys.has(JSON.stringify([row.collection, row.record_id]))).length
-        if (desired.length + removals > 1000 || new TextEncoder().encode(JSON.stringify(desired)).length > 512 * 1024) {
-          throw new Error('Complete replacement exceeds the safe first-sync limit (1000 combined changes / 512 KiB JSON). No setup was staged; a larger-ledger migration is required.')
+      }
+      for (const entry of review.cloud) localByKey.set(syncKey(entry.collection, getRecordId(entry.record)), entry)
+      const uploadDocuments = new Set<string>()
+      for (const operation of review.pending) {
+        for (const change of operation.changes) {
+          const key = syncKey(change.collection, change.record_id)
+          if (change.deleted) {
+            desiredByKey.delete(key)
+            localByKey.delete(key)
+          } else if (change.data) {
+            desiredByKey.set(key, {
+              collection: change.collection, record_id: change.record_id, data: change.data, deleted: false,
+            })
+            localByKey.set(key, { collection: change.collection, record: change.data })
+          }
         }
+        for (const attachment of operation.attachments ?? []) {
+          const key = syncKey('loanDocuments', attachment.recordId)
+          const document = attachment.document
+          if (!document) {
+            desiredByKey.delete(key)
+            localByKey.delete(key)
+            uploadDocuments.delete(attachment.recordId)
+            continue
+          }
+          if (document.id !== attachment.recordId || document.loanId !== attachment.loanId
+            || !(document.file instanceof Blob)) throw new Error('Invalid pending attachment.')
+          validateDocument(document.file)
+          const metadata = attachmentMetadata({
+            id: document.id, loanId: document.loanId, name: document.name, createdAt: document.createdAt,
+            objectPath: `${ownerId}/${document.loanId}/${document.id}/${operation.operationId}`,
+            mimeType: document.file.type, size: document.file.size, sha256: await blobSha256(document.file),
+          }, ownerId)
+          desiredByKey.set(key, {
+            collection: 'loanDocuments', record_id: document.id, data: { ...metadata }, deleted: false,
+          })
+          localByKey.set(key, {
+            collection: 'loanDocuments',
+            record: {
+              id: document.id, loanId: document.loanId, name: document.name,
+              createdAt: document.createdAt, file: document.file,
+            },
+          })
+          uploadDocuments.add(document.id)
+        }
+      }
+      const cloudKeys = new Set(review.expected.records.map((row) => syncKey(row.collection, row.record_id)))
+      const queuedKeys = pendingKeys(review.pending)
+      const excludedRecords = review.local.flatMap(({ collection, record }) => {
+        const id = getRecordId(record)
+        const key = syncKey(collection, id)
+        return !cloudKeys.has(key) && !queuedKeys.has(key) ? [{ collection, record_id: id }] : []
+      })
+      const excludedKeys = new Set(excludedRecords.map((entry) => syncKey(entry.collection, entry.record_id)))
+      for (const { collection, record } of review.local) {
+        const id = getRecordId(record)
+        const key = syncKey(collection, id)
+        if (excludedKeys.has(key)) {
+          localByKey.set(key, { collection, record })
+        }
+      }
+      const desired = [...desiredByKey.values()]
+      const removals = review.expected.records.filter((row) => !row.deleted
+        && !desiredByKey.has(syncKey(row.collection, row.record_id))).length
+      if (desired.length + removals > 1000 || new TextEncoder().encode(JSON.stringify(desired)).length > 512 * 1024) {
+        throw new Error('Cloud records plus pending changes exceed the safe first-sync limit (1000 records / 512 KiB). No setup was staged; a larger-ledger migration is required.')
       }
       checkAccount()
       await control.stage({
-        operationId, source, expected: review.expected, desired,
-        records: source === 'local' ? review.local : review.cloud, checkpoint: review.checkpoint,
+        operationId, source: 'cloud', expected: review.expected, desired,
+        records: [...localByKey.values()], excludedRecords, uploadDocuments: [...uploadDocuments],
+        checkpoint: review.checkpoint,
       })
       return this.retrySetup()
     },
@@ -78,11 +159,12 @@ export function createSyncController(
       if (!setup) throw new Error('There is no pending first-sync setup to retry.')
       if (!transport.initialize) throw new Error('The server setup API is unavailable. Pending setup was retained.')
       const desired = setup.desired
-      if (setup.source === 'local') {
+      if (setup.source === 'local' || setup.uploadDocuments?.length) {
         if (!desired) throw new Error('Pending setup is missing its frozen replacement payload.')
         for (const { collection, record } of setup.records) {
           checkAccount()
-          if (collection === 'loanDocuments') {
+          if (collection === 'loanDocuments'
+            && (setup.source === 'local' || setup.uploadDocuments?.includes(String(record.id)))) {
             const { id, loanId, name, createdAt, file } = record
             if (typeof id !== 'string' || typeof loanId !== 'string' || !(file instanceof Blob)) throw new Error('Invalid staged attachment.')
             const data = desired.find((row) => row.collection === 'loanDocuments' && row.record_id === id)?.data
@@ -133,7 +215,7 @@ export function createSyncController(
         async acknowledge(operation) { await active(); await queue.acknowledge(operation) },
       }, {
         checkpoint: () => local.checkpoint(),
-        async replace(records, checkpoint) { await active(); await local.replace(records, checkpoint) },
+        async replace(records, checkpoint, cloudKeys) { await active(); await local.replace(records, checkpoint, cloudKeys) },
       }, guarded, checkAccount)
       await active()
       await control.success()

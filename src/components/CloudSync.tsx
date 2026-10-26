@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Account, LedgerAuth } from '../lib/auth'
 import { createSyncControlRepository, exportSyncBackup, syncSetupRepository } from '../lib/db'
 import type { SyncControl, SyncSetupStatus } from '../lib/db'
@@ -7,43 +7,53 @@ import type { FirstSyncReview } from '../lib/syncController'
 import { createSyncTransport } from '../lib/sync'
 import { isCurrentLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import { errorMessage } from '../lib/errors'
-import { SyncSetup } from './SyncSetup'
 
-export function CloudSync({ auth, account, onBusy, onApplied }: {
-  auth: LedgerAuth; account: Account; onBusy: (busy: boolean) => void; onApplied: () => void
+export interface CloudSyncOverview {
+  pendingOperations: number
+  enabled: boolean
+  paused: boolean
+  setupPending: boolean
+  busy: boolean
+}
+
+export function CloudSync({
+  auth, account, onBusy, onApplied, onOverview,
+}: {
+  auth: LedgerAuth
+  account: Account
+  onBusy: (busy: boolean) => void
+  onApplied: () => void
+  onOverview?: (overview: CloudSyncOverview) => void
 }) {
   const [state, setState] = useState<SyncControl>({ enabled: false, paused: true })
   const [counts, setCounts] = useState<SyncSetupStatus | null>(null)
   const [review, setReview] = useState<FirstSyncReview | null>(null)
-  const [source, setSource] = useState<'local' | 'cloud' | ''>('')
-  const [localFile, setLocalFile] = useState<File | null>(null)
-  const [cloudFile, setCloudFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const alive = useRef(true)
   const stopped = useRef(false)
-  const control = createSyncControlRepository()
+  const control = useMemo(() => createSyncControlRepository(), [])
 
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false }
   }, [])
 
-  function guard() {
+  const guard = useCallback(() => {
     if (!alive.current || !isCurrentLedgerDatabaseName(userDatabaseName(account.id))) {
       throw new Error('The account locked or changed. Pending changes were retained.')
     }
     if (stopped.current) throw new Error('Sync paused. Pending changes were retained.')
-  }
+  }, [account.id])
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const [next, status] = await Promise.all([control.get(), syncSetupRepository.status()])
     guard()
     setState(next)
     setCounts(status)
     return next
-  }
+  }, [control, guard])
 
   useEffect(() => {
     let disposed = false
@@ -52,6 +62,14 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
     }).catch((reason: unknown) => { if (!disposed) setError(errorMessage(reason)) })
     return () => { disposed = true }
   }, [account.id, onBusy])
+
+  useEffect(() => {
+    const updateQueueStatus = () => {
+      void refresh().catch((reason: unknown) => setError(errorMessage(reason)))
+    }
+    window.addEventListener('ledger-sync-queue-changed', updateQueueStatus)
+    return () => window.removeEventListener('ledger-sync-queue-changed', updateQueueStatus)
+  }, [account.id, refresh])
 
   async function controller() {
     guard()
@@ -66,7 +84,7 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
     if (busy) return
     const replacesLocal = ['initialize', 'retry', 'sync'].includes(action)
     if (replacesLocal && !window.confirm(
-      `${action === 'sync' ? 'Sync saved records now?' : `Complete first sync for ${account.email}? ${source === 'local' ? 'The complete device ledger will replace cloud records.' : source === 'cloud' ? 'The complete cloud ledger will replace this device.' : 'Retry the exact previously confirmed replacement.'}`} Unsaved forms will close. Saved records and attachments may be replaced according to the reviewed choice. Continue?`,
+      `${action === 'sync' ? 'Sync saved records now?' : `Complete first sync for ${account.email}? Cloud records will stay, and only pending saved changes will be applied. Other device-only records will stay on this device.`} Unsaved forms will close. Continue?`,
     )) return
     stopped.current = false
     setBusy(true)
@@ -78,17 +96,10 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
         const engine = await controller()
         if (action === 'review') {
           setReview(await engine.review())
-          setSource('')
-          setLocalFile(null)
-          setCloudFile(null)
-          setMessage('Both ledgers downloaded and validated. Download and reselect both backups before final confirmation.')
+          setMessage('Cloud and pending changes reviewed. Device-only records will stay on this device.')
         } else if (action === 'initialize') {
-          if (!review || !source || !localFile || !cloudFile) throw new Error('Select a ledger and both matching backups before activation.')
-          const [localBackup, cloudBackup]: unknown[] = await Promise.all([
-            localFile.text().then((text) => JSON.parse(text) as unknown),
-            cloudFile.text().then((text) => JSON.parse(text) as unknown),
-          ])
-          await engine.initialize(review, source, localBackup, cloudBackup)
+          if (!review) throw new Error('Prepare a cloud sync review before continuing.')
+          await engine.initialize(review)
           setReview(null)
           setMessage('First sync completed. Manual synchronization is paused until you resume.')
           onApplied()
@@ -125,6 +136,16 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
     }
   }
 
+  useEffect(() => {
+    onOverview?.({
+      pendingOperations: counts?.pendingOperations ?? 0,
+      enabled: state.enabled,
+      paused: state.paused,
+      setupPending: Boolean(state.setup),
+      busy,
+    })
+  }, [onOverview, counts?.pendingOperations, state.enabled, state.paused, state.setup, busy])
+
   async function pause(paused: boolean) {
     if (paused) stopped.current = true
     try {
@@ -157,20 +178,14 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
     <p>No automatic uploads. Cloud records are private to this account, not end-to-end encrypted. The last server-accepted save wins; a late offline upload can replace a newer value. Unsent records stay on this device.</p>
     {!state.enabled && !state.setup && <button className="secondary" disabled={busy} onClick={() => void perform('review')}>Prepare cloud sync</button>}
     {review && !state.setup && <>
-      <p>Device: {review.local.length} records including files. Cloud: {review.cloud.length} records including files. Empty ledgers still require explicit selection. Setup replaces a complete ledger; it does not merge.</p>
+      <p>Cloud: {review.cloud.length} records including files. Pending saved changes: {review.pending.length}. Device-only records not in the pending list: {review.deviceOnlyRecords} (stay on this device and are not uploaded).</p>
       <button disabled={busy} onClick={() => void download('local')}>Download reviewed device backup</button>
       <button disabled={busy} onClick={() => void download('cloud')}>Download reviewed cloud backup</button>
-      <p>Keep both unencrypted backups securely off this device. Select each downloaded file below to verify all records and attachment bytes. New changes invalidate this review.</p>
-      <label>Reviewed device backup<input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => setLocalFile(event.currentTarget.files?.[0] ?? null)} /></label>
-      <label>Reviewed cloud backup<input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => setCloudFile(event.currentTarget.files?.[0] ?? null)} /></label>
-      <fieldset disabled={busy}><legend>Which complete ledger should be kept?</legend>
-        <label><input type="radio" name="activate-sync-source" checked={source === 'local'} onChange={() => setSource('local')} /> Keep device ledger; remove cloud-only records</label>
-        <label><input type="radio" name="activate-sync-source" checked={source === 'cloud'} onChange={() => setSource('cloud')} /> Keep cloud ledger; discard local-only records and pending saves</label>
-      </fieldset>
-      <button className="primary" disabled={busy || !source || !localFile || !cloudFile} onClick={() => void perform('initialize')}>Confirm replacement and enable sync</button>
+      <p>Backups are optional. The app checks for changes again before applying this review.</p>
+      <button className="primary" disabled={busy} onClick={() => void perform('initialize')}>Keep cloud and apply pending saves</button>
     </>}
     {state.setup && <>
-      <p>Confirmed source: {state.setup.source}. Retry preserves the original operation ID even if the server response was lost. Editing is blocked to preserve the reviewed checkpoint.</p>
+      <p>Setup is waiting to finish. Retry uses the same saved changes if a connection was lost. Editing is paused until setup finishes or is safely canceled.</p>
       <button disabled={busy} onClick={() => void perform('retry')}>Retry first-sync setup</button>
       <button disabled={busy} onClick={() => void perform('cancel')}>Cancel only if server confirms no commit</button>
     </>}
@@ -185,6 +200,5 @@ export function CloudSync({ auth, account, onBusy, onApplied }: {
     }}>Refresh sync status</button>
     {error && <p role="alert" className="error">{error} No pending save is discarded without a validated acknowledgment or confirmed setup.</p>}
     {message && <p role="status">{message}</p>}
-    {!state.enabled && !state.setup && <SyncSetup email={account.email} />}
   </section>
 }

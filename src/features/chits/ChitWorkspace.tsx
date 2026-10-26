@@ -2,15 +2,26 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Chit, ChitInput } from '../../types/chit'
 import { chitRepository } from '../../lib/db'
-import { chitEndDate, chitMonths, chitNetPayout, chitPaymentMonth, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
+import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
 import { errorMessage } from '../../lib/errors'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
+import { RecordTile } from '../../components/RecordTile'
 import { LoanDialog } from '../loans/LoanForms'
 import '../loans/loans.css'
 import '../equity/equity.css'
 import './chits.css'
+
+type Editor =
+  | { kind: 'edit'; chit?: Chit }
+  | { kind: 'pay'; chit: Chit; month: string }
+  | { kind: 'close'; chit: Chit }
+
+function formatChitMonth(month: string) {
+  return new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+    .format(new Date(`${month}-01T00:00:00Z`)).replace(/\s+/g, '-')
+}
 
 function ChitForm({ chit, busy, onSave }: {
   chit?: Chit; busy: boolean; onSave: (input: ChitInput) => Promise<void>
@@ -27,6 +38,16 @@ function ChitForm({ chit, busy, onSave }: {
   const start = rows[0]?.month ?? ''
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
+  const currentMonth = todayLocal().slice(0, 7)
+  const monthChoiceValues = new Set<string>()
+  const choiceBase = start || currentMonth
+  for (let offset = 0; offset <= 240; offset++) {
+    const [year, month] = choiceBase.split('-').map(Number)
+    const index = year * 12 + month - 1 - 120 + offset
+    monthChoiceValues.add(`${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, '0')}`)
+  }
+  if (start && !monthChoiceValues.has(start)) monthChoiceValues.add(start)
+  const monthChoices = [...monthChoiceValues].sort()
 
   function resize(value: string) {
     setCount(value)
@@ -64,7 +85,7 @@ function ChitForm({ chit, busy, onSave }: {
     event.preventDefault()
     setError('')
     try {
-      if (!confirmed) throw new Error('Confirm the automatic chit investment assumption before saving.')
+      if (!confirmed) throw new Error('Confirm that only explicitly paid chit installments are recorded as investments.')
       const months = chitMonths(start, Number(count))
       if (rows.length !== months.length || rows.some((row, index) => row.month !== months[index])) {
         throw new Error('Generate the matching number of consecutive installment rows before saving.')
@@ -73,6 +94,10 @@ function ChitForm({ chit, busy, onSave }: {
         try { return { month: row.month, amount_paise: parseChitAmount(row.amount) } }
         catch (reason) { throw new Error(`EMI ${index + 1}: ${errorMessage(reason)}`) }
       })
+      if (chit?.payment_tracking === 'explicit' && chit.posted_through
+        && installments.some((entry) => entry.month <= chit.posted_through && entry.amount_paise <= 0)) {
+        throw new Error('A confirmed payment must keep a positive installment amount.')
+      }
       const firstPayment = installments.find((entry) => entry.amount_paise > 0)
       if (!firstPayment) throw new Error('Enter at least one positive EMI amount for the chit.')
       await onSave({
@@ -101,15 +126,18 @@ function ChitForm({ chit, busy, onSave }: {
       <label htmlFor="chit-month-count">Number of months</label>
       <input id="chit-month-count" type="number" min="1" max="1200" step="1" value={count} onChange={(event) => resize(event.target.value)} />
       {!!rows.length && <>
+        <label htmlFor="chit-start-month">Start month</label>
+        <select id="chit-start-month" value={start} onChange={(event) => changeStart(event.target.value)}>
+          {monthChoices.map((month) => <option key={month} value={month}>{formatChitMonth(month)}</option>)}
+        </select>
         <div className="loan-table-scroll" role="region" aria-label="Chit installment inputs" tabIndex={0}>
           <table className="loan-table chit-input-table">
-            <thead><tr><th scope="col">No.</th><th scope="col">EMI (INR)</th><th scope="col">Month / year</th></tr></thead>
+            <thead><tr><th scope="col">No.</th><th scope="col">Month</th><th scope="col">EMI (INR)</th></tr></thead>
             <tbody>{rows.map((row, index) => <tr key={index}>
               <th scope="row">{index + 1}</th>
+              <td className="chit-input-month">{formatChitMonth(row.month)}</td>
               <td><AmountInput aria-label={`EMI ${index + 1} (INR)`} placeholder={`EMI ${index + 1}`} inputMode="decimal" value={row.amount}
                 onChange={(event) => setRows((current) => current.map((entry, position) => position === index ? { ...entry, amount: event.target.value } : entry))} /></td>
-              <td><input aria-label={`Month / year ${index + 1}`} type="month" min="1000-01" max="9999-12" value={row.month}
-                readOnly={index !== 0} onChange={(event) => changeStart(event.target.value)} /></td>
             </tr>)}</tbody>
           </table>
         </div>
@@ -123,8 +151,7 @@ function ChitForm({ chit, busy, onSave }: {
         </details>
       </>}
       <label className="chit-consent"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-        I understand installments through the current month are assumed paid and posted as investments on the first day of each month.
-        Editing the table recalculates that history. Future installments are projections only.
+        I understand only installments confirmed with Pay are recorded as investments. Editing the table recalculates linked payments.
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary full-width" type="submit">{busy ? 'Saving...' : 'Save chit'}</button>
@@ -188,15 +215,53 @@ function CloseChitForm({ chit, busy, onClose }: {
   </form>
 }
 
+function ChitPaymentForm({ chit, month, busy, onPay }: {
+  chit: Chit; month: string; busy: boolean; onPay: (month: string, amount: number) => Promise<void>
+}) {
+  const scheduledAmount = chitSchedule(chit).find((row) => row.month === month)?.amount_paise ?? 0
+  const [amount, setAmount] = useState(amountForInput(scheduledAmount))
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    try {
+      const amountPaise = parseChitAmount(amount)
+      if (amountPaise <= 0) throw new Error('Enter a positive amount for the payment.')
+      await onPay(month, amountPaise)
+    } catch (reason) {
+      setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
+    }
+  }
+
+  return <form noValidate onSubmit={(event) => void submit(event)}>
+    <fieldset disabled={busy}>
+      <p>Confirm payment for <strong>{chit.name}</strong> — {formatChitMonth(month)}. The month is locked to the next unpaid installment.</p>
+      <label htmlFor="chit-payment-amount">Installment amount (INR)</label>
+      <AmountInput id="chit-payment-amount" inputMode="decimal" value={amount}
+        onChange={(event) => setAmount(event.target.value)} />
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary full-width" type="submit">{busy ? 'Recording...' : 'Confirm and record payment'}</button>
+    </fieldset>
+  </form>
+}
+
 export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged: () => void }) {
   const [chits, setChits] = useState<Chit[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [editor, setEditor] = useState<{ kind: 'edit' | 'close'; chit?: Chit } | null>(null)
-  const month = chitPaymentMonth()
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const [management, setManagement] = useState<'edit' | 'delete' | null>(null)
+  const [managementId, setManagementId] = useState('')
+  const [selectedId, setSelectedId] = useState('')
+  const calendarMonth = todayLocal().slice(0, 7)
   const payoutForecast = chitPayoutForecast(chits)
+  const expectedPayoutTotal = chits.reduce((sum, chit) =>
+    sum + BigInt(chit.expected_payout_paise ?? 0), 0n)
+  const chitsWithExpectedPayout = chits.filter((chit) => chit.expected_payout_paise !== undefined).length
+  const selected = chits.find((chit) => chit.id === selectedId)
   const load = useCallback(() => chitRepository.list().then((records) => {
     setChits(records)
     onTransactionsChanged()
@@ -217,7 +282,19 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       const saved = await chitRepository.save(input, editor?.chit)
       setChits((current) => [...current.filter((chit) => chit.id !== saved.id), saved])
       setEditor(null)
-      setNotice('Chit saved. Installments through this month are recorded as investments.')
+      setNotice('Chit saved. Only confirmed payments are recorded as investments.')
+      onTransactionsChanged()
+    } finally { setBusy(false) }
+  }
+  async function pay(month: string, amount: number) {
+    const chit = editor?.kind === 'pay' ? editor.chit : undefined
+    if (busy || !chit) return
+    setBusy(true)
+    try {
+      const saved = await chitRepository.pay(chit, month, amount)
+      setChits((current) => [...current.filter((entry) => entry.id !== saved.id), saved])
+      setEditor(null)
+      setNotice(`Payment for ${formatChitMonth(month)} recorded as a Chit fund investment.`)
       onTransactionsChanged()
     } finally { setBusy(false) }
   }
@@ -243,7 +320,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
     {loading ? <p role="status">Opening chits...</p> : loadError ? <p className="error" role="alert">
       {loadError} <button className="text-button" onClick={reload}>Retry loading</button>
     </p> : <>
-      {payoutForecast.length > 0 && <section className="card equity-panel" aria-label="Upcoming chit payouts">
+      {!selected && payoutForecast.length > 0 && <section className="card equity-panel" aria-label="Upcoming chit payouts">
         <h2>Projected payouts</h2>
         {payoutForecast.map((group) => <div className="chit-payout-month" key={group.month}>
           <h3>{new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -256,39 +333,108 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
             </span>)}</h3>
         </div>)}
       </section>}
-      <div className="section-heading"><h2>Your chits</h2>
-        <button className="primary" onClick={() => { setNotice(''); setEditor({ kind: 'edit' }) }}>Add chit</button>
-      </div>
-      {!chits.length && <p>No chits yet. Add a chit name and number of months, then fill its EMI table.</p>}
-      {chits.map((chit) => {
+      {!selected && <div className="chit-section-actions chit-management-toolbar" role="group" aria-label="Chit management actions">
+          <button className="primary" onClick={() => { setNotice(''); setEditor({ kind: 'edit' }) }}>Add</button>
+          <button className="secondary" disabled={!chits.length}
+            onClick={() => { setManagementId(''); setManagement('edit') }}>Edit</button>
+          <button className="secondary record-delete-trigger" disabled={!chits.length}
+            onClick={() => { setManagementId(''); setManagement('delete') }}>Delete</button>
+      </div>}
+      {!selected && !chits.length && <p>No chits yet. Add a chit name and number of months, then fill its EMI table.</p>}
+      {!selected && <section className="card chit-total-card" aria-label="Total chits">
+        <h2>Total chits</h2>
+        <div className="chit-total-metric">
+          <span>Total expected payout before charges (INR)</span>
+          <strong>{formatCompactRupees(expectedPayoutTotal)}</strong>
+        </div>
+        {chitsWithExpectedPayout < chits.length && <p className="chit-total-note">
+          Expected payout entered for {chitsWithExpectedPayout} of {chits.length} chits.
+        </p>}
+      </section>}
+      {!selected && <div className="chit-tile-list">{chits.map((chit) => {
         const rows = chitSchedule(chit)
-        const completed = rows.filter((row) => row.month < month && row.amount_paise > 0).length
-        return <section className="card chit-list-item" key={chit.id} aria-label={chit.name}>
-          <div className="chit-item-line">
-            <h2 title={chit.name}>{chit.name}</h2>
-            <span aria-hidden="true">-</span>
-            <strong className="chit-gross-payout" title="Expected payout before charges">{chit.expected_payout_paise === undefined
-              ? 'Not entered' : formatCompactRupees(chit.expected_payout_paise)}</strong>
-            <div className="chit-item-actions">
-              <button className="text-button chit-icon-button" aria-label="Edit chit" title={`Edit ${chit.name}`}
-                onClick={() => setEditor({ kind: 'edit', chit })}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
-              </button>
-              <button className="text-button danger chit-icon-button" aria-label="Close chit" title={`Close ${chit.name} and record payout`}
-                onClick={() => setEditor({ kind: 'close', chit })}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg>
-              </button>
+        const completed = rows.filter((row) => row.month <= chit.posted_through).length
+        const currentInstallment = rows.find((row) => row.month === calendarMonth)
+        const nextInstallment = rows.find((row) => row.month > chit.posted_through)
+        return <RecordTile key={chit.id} className="chit-record-tile" title={chit.name}
+          onSelect={() => setSelectedId(chit.id)}
+          amountLabel="Current installment" amount={formatCompactRupees(currentInstallment?.amount_paise ?? 0)}
+          actions={<button className="primary record-pay-button" aria-label={`Pay ${chit.name}`}
+            disabled={!nextInstallment || nextInstallment.month > calendarMonth}
+            onClick={() => nextInstallment && setEditor({ kind: 'pay', chit, month: nextInstallment.month })}>Pay</button>}
+          metadata={<>
+            <div className="record-tile-metadata-item"><span>Total amount:</span><strong>
+              {chit.expected_payout_paise === undefined ? 'Not entered' : formatCompactRupees(chit.expected_payout_paise)}
+            </strong></div>
+            <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
+          </>}
+          details={<div className="record-tile-detail"><span>Months completed / total</span>
+            <strong>{completed} / {rows.length}</strong></div>}
+        />
+      })}</div>}
+      {selected && (() => {
+        const rows = chitSchedule(selected)
+        const completed = rows.filter((row) => row.month <= selected.posted_through).length
+        const currentInstallment = rows.find((row) => row.month === calendarMonth)
+        const nextInstallment = rows.find((row) => row.month > selected.posted_through)
+        return <section className="chit-detail" aria-label={selected.name}>
+          <RecordTile className="chit-record-tile chit-detail-summary" title={selected.name}
+            leadingAction={<button className="secondary loan-back-button" aria-label="Back to all chits" onClick={() => setSelectedId('')}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
+            </button>}
+            amountLabel="Current installment" amount={formatCompactRupees(currentInstallment?.amount_paise ?? 0)}
+            actions={<button className="primary record-pay-button" aria-label={`Pay ${selected.name}`}
+              disabled={!nextInstallment || nextInstallment.month > calendarMonth}
+              onClick={() => nextInstallment && setEditor({ kind: 'pay', chit: selected, month: nextInstallment.month })}>Pay</button>}
+            metadata={<>
+              <div className="record-tile-metadata-item"><span>Total amount:</span><strong>
+                {selected.expected_payout_paise === undefined ? 'Not entered' : formatCompactRupees(selected.expected_payout_paise)}
+              </strong></div>
+              <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
+            </>}
+            details={<div className="record-tile-detail"><span>Months completed / total</span>
+              <strong>{completed} / {rows.length}</strong></div>}
+          />
+          <section className="card equity-panel chit-monthly-payments" aria-label="Monthly chit payments">
+            <h2>Monthly payments</h2>
+            <div className="loan-table-scroll" role="region" aria-label={`${selected.name} monthly payments`} tabIndex={0}>
+              <table className="loan-table">
+                <thead><tr><th scope="col">Month</th><th scope="col">Amount</th></tr></thead>
+                <tbody>{rows.map((row) => <tr key={row.month} className={row.month === calendarMonth ? 'chit-current-month' : undefined}
+                  aria-current={row.month === calendarMonth ? 'date' : undefined}>
+                  <th scope="row">{new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+                    .format(new Date(`${row.month}-01T00:00:00Z`))}</th>
+                  <td>{formatCompactRupees(row.amount_paise)}</td>
+                </tr>)}</tbody>
+              </table>
             </div>
-          </div>
-          <p className="chit-completed">{completed}/{rows.filter((row) => row.amount_paise > 0).length} installments</p>
+          </section>
         </section>
-      })}
+      })()}
     </>}
-    {editor && <LoanDialog title={editor.kind === 'close' ? 'Close chit' : editor.chit ? 'Edit chit' : 'Add chit'}
+    {editor && <LoanDialog title={editor.kind === 'close' ? 'Close chit' : editor.kind === 'pay'
+      ? 'Record chit payment' : editor.chit ? 'Edit chit' : 'Add chit'}
       busy={busy} onCancel={() => setEditor(null)}>
       {editor.kind === 'close' && editor.chit
         ? <CloseChitForm chit={editor.chit} busy={busy} onClose={close} />
-        : <ChitForm chit={editor.chit} busy={busy} onSave={save} />}
+        : editor.kind === 'pay' ? <ChitPaymentForm chit={editor.chit} month={editor.month} busy={busy} onPay={pay} />
+          : <ChitForm chit={editor.chit} busy={busy} onSave={save} />}
+    </LoanDialog>}
+    {management && <LoanDialog title={management === 'edit' ? 'Edit chit' : 'Delete chit'}
+      busy={busy} onCancel={() => setManagement(null)} className="record-select-dialog">
+      <label htmlFor="manage-chit">Choose chit</label>
+      <select id="manage-chit" className="record-select-item" value={managementId} onChange={(event) => setManagementId(event.target.value)}>
+        <option value="">Select a chit</option>
+        {chits.map((chit) => <option key={chit.id} value={chit.id}>{chit.name}</option>)}
+      </select>
+      <button className={management === 'delete' ? 'delete-button full-width' : 'primary full-width'}
+        disabled={!managementId} onClick={() => {
+          const chit = chits.find((entry) => entry.id === managementId)
+          if (!chit) return
+          setManagement(null)
+          setNotice('')
+          setEditor(management === 'edit' ? { kind: 'edit', chit } : { kind: 'close', chit })
+        }}>{management === 'edit' ? 'Edit selected chit' : 'Continue to payout and close'}</button>
     </LoanDialog>}
   </section>
 }

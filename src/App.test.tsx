@@ -9,7 +9,10 @@ import { exampleInput } from './test/fixtures'
 import { todayLocal } from './lib/ledger'
 
 beforeEach(async () => { await deleteDB(DATABASE_NAME) })
-afterEach(async () => { await deleteDB(DATABASE_NAME) })
+afterEach(async () => {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  await deleteDB(DATABASE_NAME)
+})
 
 async function openForm() {
   const user = userEvent.setup()
@@ -35,6 +38,7 @@ describe('ledger interface', () => {
     const account: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' }
     const auth: LedgerAuth = {
       syncToken: vi.fn(async () => 'test-token'),
+      deleteMyServerData: vi.fn(async () => {}),
       isAdmin: vi.fn(async () => true),
       listInvites: vi.fn(async () => []),
       setInvite: vi.fn(async () => {}),
@@ -47,11 +51,83 @@ describe('ledger interface', () => {
     const user = userEvent.setup()
     render(<App auth={auth} account={account} />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
+    await within(navigation).findByRole('button', { name: 'Admin' })
     expect(within(navigation).getAllByRole('button').slice(-2).map((button) => button.textContent))
       .toEqual(['Transactions', 'Admin'])
     await user.click(within(navigation).getByRole('button', { name: 'Admin' }))
-    expect(await screen.findByRole('button', { name: 'Manage member access' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Approve member access' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revoke member access' })).toBeInTheDocument()
     expect(screen.getByText(/Hard reset of another user's data is unavailable here/)).toBeInTheDocument()
+  })
+
+  it('hides the Admin tab from accounts without administrator access', async () => {
+    const account: Account = { id: '00000000-0000-4000-8000-000000000002', email: 'member@example.com' }
+    const auth: LedgerAuth = {
+      syncToken: vi.fn(async () => 'test-token'),
+      deleteMyServerData: vi.fn(async () => {}),
+      isAdmin: vi.fn(async () => false),
+      listInvites: vi.fn(async () => []),
+      setInvite: vi.fn(async () => {}),
+      account: vi.fn(async () => account),
+      isAllowed: vi.fn(async () => true),
+      signIn: vi.fn(async () => {}),
+      signOut: vi.fn(async () => {}),
+      subscribe: vi.fn(() => () => {}),
+    }
+    render(<App auth={auth} account={account} />)
+    const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
+    await screen.findByRole('heading', { name: 'Monthly Outlook' })
+    expect(within(navigation).queryByRole('button', { name: 'Admin' })).not.toBeInTheDocument()
+    expect(auth.isAdmin).toHaveBeenCalledOnce()
+  })
+
+  it('opens sync settings from the pending action and hides that action when the queue is empty', async () => {
+    const account: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'user@example.com' }
+    const auth: LedgerAuth = {
+      syncToken: vi.fn(async () => 'test-token'),
+      deleteMyServerData: vi.fn(async () => {}),
+      isAdmin: vi.fn(async () => false),
+      listInvites: vi.fn(async () => []),
+      setInvite: vi.fn(async () => {}),
+      account: vi.fn(async () => account),
+      isAllowed: vi.fn(async () => true),
+      signIn: vi.fn(async () => {}),
+      signOut: vi.fn(async () => {}),
+      subscribe: vi.fn(() => () => {}),
+    }
+    const openSync = vi.fn()
+    const user = userEvent.setup()
+    const controls = {
+      syncOverview: { pendingOperations: 2, enabled: true, paused: false, setupPending: false, busy: false },
+      openSync,
+    }
+    const { rerender } = render(<App auth={auth} account={account} syncControls={controls} />)
+    const syncButton = await screen.findByRole('button', { name: 'Sync needed (2 pending)' })
+    expect(syncButton).toBeEnabled()
+    await user.click(syncButton)
+    expect(openSync).toHaveBeenCalledOnce()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    fireEvent(window, new Event('offline'))
+    expect(await screen.findByRole('button', { name: '2 saved locally - offline' })).toBeDisabled()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+    fireEvent(window, new Event('online'))
+    expect(await screen.findByRole('button', { name: 'Sync needed (2 pending)' })).toBeEnabled()
+    rerender(<App auth={auth} account={account} syncControls={{
+      ...controls, syncOverview: { ...controls.syncOverview, pendingOperations: 0 },
+    }} />)
+    expect(screen.queryByRole('button', { name: /Sync needed|saved locally - offline/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Sync settings|Set up cloud sync/ })).not.toBeInTheDocument()
+  })
+
+  it('opens export options in a popup instead of showing them above the tabs', async () => {
+    const { container } = render(<App />)
+    expect(screen.queryByRole('button', { name: 'Download CSV' })).not.toBeInTheDocument()
+    fireEvent(window, new Event('ledger-open-export'))
+    const exportDialog = await screen.findByRole('dialog', { name: 'Export ledger' })
+    expect(exportDialog).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument()
+    expect(exportDialog.querySelector('.ledger-export')).not.toBeNull()
+    expect(container.querySelector('.ledger-export-dialog details')).toBeNull()
   })
 
   it('opens Monthly Outlook by default and keeps refresh controls out of section headers', async () => {
@@ -64,7 +140,7 @@ describe('ledger interface', () => {
       expect(screen.queryByRole('button', { name: /^Reload/ })).not.toBeInTheDocument()
       expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: 'Refresh loans' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Refresh loans' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Reminders' })).not.toBeInTheDocument()
   })
 
@@ -284,8 +360,8 @@ describe('ledger interface', () => {
 
     await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
     await user.click(screen.getByRole('button', { name: /^Personal loan$/ }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    await user.click(screen.getByRole('button', { name: 'Refresh loans' }))
+    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
     expect(screen.getByRole('button', { name: /^Home loan$/ })).toHaveAttribute('aria-pressed', 'true')
   })
 })

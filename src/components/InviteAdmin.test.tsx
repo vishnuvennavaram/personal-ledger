@@ -7,13 +7,11 @@ import { InviteAdmin } from './InviteAdmin'
 function fixture() {
   const auth: LedgerAuth = {
     syncToken: vi.fn(async () => 'test-token'),
+    deleteMyServerData: vi.fn(async () => {}),
     account: vi.fn(async () => null),
     isAllowed: vi.fn(async () => true),
     isAdmin: vi.fn(async () => true),
-    listInvites: vi.fn(async () => [
-      { email: 'admin@example.com', active: true },
-      { email: 'friend@example.com', active: true },
-    ]),
+    listInvites: vi.fn(async () => []),
     setInvite: vi.fn(async () => {}),
     signIn: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
@@ -23,59 +21,54 @@ function fixture() {
 }
 
 describe('member access administration', () => {
-  it('does not expose admin controls or request the list for ordinary members', async () => {
+  it('does not expose admin controls or request emails for ordinary members', async () => {
     const auth = fixture()
     vi.mocked(auth.isAdmin).mockResolvedValue(false)
-    render(<InviteAdmin auth={auth} email="member@example.com" />)
-    await screen.findByRole('region', { name: 'Access administration' })
-    expect(screen.queryByRole('button', { name: 'Manage member access' })).not.toBeInTheDocument()
+    render(<InviteAdmin auth={auth} />)
     expect(await screen.findByText('Administrator access required.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve member access' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revoke member access' })).not.toBeInTheDocument()
     expect(auth.listInvites).not.toHaveBeenCalled()
   })
 
-  it('loads invitations only on opening and approves emails with explicit success feedback', async () => {
+  it('shows an email field and warning only after choosing approve, then reports success', async () => {
     const auth = fixture()
-    render(<InviteAdmin auth={auth} email="admin@example.com" />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Manage member access' }))
-    expect(await screen.findByText('friend@example.com — Approved')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Revoke admin@example.com' })).not.toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Google email to approve'), 'new@example.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Approve email' }))
+    const user = userEvent.setup()
+    render(<InviteAdmin auth={auth} />)
+    await user.click(await screen.findByRole('button', { name: 'Approve member access' }))
+    expect(screen.getByText(/Approval grants this Google account access/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Google email'), ' New@Example.com ')
+    await user.click(screen.getByRole('button', { name: 'Approve email' }))
     expect(auth.setInvite).toHaveBeenCalledWith('new@example.com', true)
     expect(await screen.findByRole('status')).toHaveTextContent('Approved access for new@example.com')
-    expect(auth.listInvites).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('friend@example.com')).not.toBeInTheDocument()
+    expect(auth.listInvites).not.toHaveBeenCalled()
   })
 
-  it('confirms revocation, preserves records, and lets revoked emails be approved again', async () => {
+  it('shows revocation warning before submission and confirms success for only the entered email', async () => {
     const auth = fixture()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-    render(<InviteAdmin auth={auth} email="admin@example.com" />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Manage member access' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke friend@example.com' }))
-    expect(auth.setInvite).not.toHaveBeenCalled()
-    vi.mocked(auth.listInvites).mockResolvedValue([{ email: 'friend@example.com', active: false }])
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke friend@example.com' }))
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('will not be deleted'))
+    const user = userEvent.setup()
+    render(<InviteAdmin auth={auth} />)
+    await user.click(await screen.findByRole('button', { name: 'Revoke member access' }))
+    expect(screen.getByText(/Revocation blocks access at the next membership check/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Google email'), 'friend@example.com')
+    await user.click(screen.getByRole('button', { name: 'Revoke email' }))
     expect(auth.setInvite).toHaveBeenCalledWith('friend@example.com', false)
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve friend@example.com' }))
-    expect(auth.setInvite).toHaveBeenLastCalledWith('friend@example.com', true)
+    expect(await screen.findByRole('status')).toHaveTextContent('Revoked access for friend@example.com')
   })
 
-  it('surfaces check/load/write failures without claiming approval', async () => {
+  it('reports administrator-check and email-action failures without claiming success', async () => {
     const auth = fixture()
     vi.mocked(auth.isAdmin).mockRejectedValueOnce(new Error('Admin migration missing'))
-    render(<InviteAdmin auth={auth} email="admin@example.com" />)
+    render(<InviteAdmin auth={auth} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Admin migration missing')
     await userEvent.click(screen.getByRole('button', { name: 'Retry administrator check' }))
-    vi.mocked(auth.listInvites).mockRejectedValueOnce(new Error('List unavailable'))
-    await userEvent.click(await screen.findByRole('button', { name: 'Manage member access' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('List unavailable')
-    await userEvent.click(screen.getByRole('button', { name: 'Retry administrator check' }))
-    vi.mocked(auth.setInvite).mockRejectedValueOnce(new Error('Administrator access required'))
-    await userEvent.type(await screen.findByLabelText('Google email to approve'), 'new@example.com')
+    vi.mocked(auth.setInvite).mockRejectedValueOnce(new Error('Server denied approval'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve member access' }))
+    await userEvent.type(screen.getByLabelText('Google email'), 'new@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Approve email' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Administrator access required')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not approve new@example.com. Server denied approval')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Google email to approve')).toHaveValue('new@example.com')
+    expect(screen.getByLabelText('Google email')).toHaveValue('new@example.com')
   })
 })

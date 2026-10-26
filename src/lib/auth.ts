@@ -8,6 +8,7 @@ export interface Account {
 
 export interface LedgerAuth {
   syncToken(ownerId: string): Promise<string>
+  deleteMyServerData(ownerId: string): Promise<void>
   isAdmin(): Promise<boolean>
   listInvites(): Promise<LedgerInvite[]>
   setInvite(email: string, active: boolean): Promise<void>
@@ -34,6 +35,51 @@ export function createLedgerAuth(client: SupabaseClient): LedgerAuth {
       if (verified.error) throw verified.error
       if (verified.data.user?.id !== ownerId) throw new Error('Could not verify the sync account.')
       return session.access_token
+    },
+    async deleteMyServerData(ownerId) {
+      const { data, error } = await client.auth.getUser()
+      if (error) throw error
+      if (data.user?.id !== ownerId) throw new Error('The signed-in account changed. Server data was not deleted.')
+      const { error: deletionError } = await client.rpc('delete_my_server_data')
+      if (deletionError) throw new Error(`Server data deletion failed. ${deletionError.message}`)
+
+      try {
+        const bucket = client.storage.from('ledger-attachments')
+        const uuidPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+        const uuid = new RegExp(`^${uuidPattern}$`)
+        const objectPath = new RegExp(`^${ownerId}/${uuidPattern}/${uuidPattern}/${uuidPattern}$`)
+        if (!uuid.test(ownerId)) throw new Error('Invalid signed-in account ID.')
+        const paths: string[] = []
+        async function collect(folder: string, depth: number): Promise<void> {
+          let offset = 0
+          while (true) {
+            const { data: entries, error: listError } = await bucket.list(folder, { limit: 1000, offset })
+            if (listError) throw listError
+            for (const entry of entries) {
+              if (entry.id === null) {
+                if (depth >= 3 || !uuid.test(entry.name)) throw new Error('Unexpected attachment folder path.')
+                await collect(`${folder}/${entry.name}`, depth + 1)
+              } else {
+                const path = `${folder}/${entry.name}`
+                if (depth !== 3 || !uuid.test(entry.name) || !objectPath.test(path)) {
+                  throw new Error('Unexpected attachment object path.')
+                }
+                paths.push(path)
+              }
+            }
+            offset += entries.length
+            if (entries.length < 1000) return
+          }
+        }
+        await collect(ownerId, 1)
+        for (let index = 0; index < paths.length; index += 100) {
+          const { error: removeError } = await bucket.remove(paths.slice(index, index + 100))
+          if (removeError) throw removeError
+        }
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : String(reason)
+        throw new Error(`Server ledger records were deleted, but attachment cleanup did not finish. Retry this action to finish cleanup. ${message}`)
+      }
     },
     async isAdmin() {
       const { data, error } = await client.rpc('is_ledger_admin')

@@ -4,10 +4,9 @@ import { deleteDB, openDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createLedgerRepository, createLocalWriteQueue,
-  createSyncControlRepository, createLoanRepository, createLoanDocumentRepository, exportSyncBackup,
+  createSyncControlRepository, createLoanRepository, createLoanDocumentRepository,
 } from './db'
 import { createSyncController, withAccountSyncLock } from './syncController'
-import type { FirstSyncReview } from './syncController'
 import type { CloudSnapshot, RemoteChange, SyncTransport } from './sync'
 import { exampleInput, exampleTransaction } from '../test/fixtures'
 import { exampleLoanInput } from '../test/loanFixtures'
@@ -75,11 +74,6 @@ function fixture() {
   return { transport, rows, files, guard, engine: createSyncController(owner, transport, guard, name) }
 }
 
-async function backups(review: FirstSyncReview): Promise<[unknown, unknown]> {
-  return Promise.all([review.local, review.cloud].map(async (records) =>
-    JSON.parse(await (await exportSyncBackup(records)).text()) as unknown)) as Promise<[unknown, unknown]>
-}
-
 beforeEach(() => {
   vi.stubGlobal('Blob', NodeBlob)
   vi.stubGlobal('File', NodeFile)
@@ -92,49 +86,102 @@ afterEach(async () => {
 })
 
 describe('durable first-sync activation and manual controller', () => {
-  it('initializes the full local baseline including unchanged unqueued records and attachment bytes', async () => {
+  it('keeps unqueued device-only records local without uploading them', async () => {
     const saved = await ledger.add(exampleInput)
     const loan = await createLoanRepository(name).save(exampleLoanInput({ direction: 'borrowed' }))
-    await createLoanDocumentRepository(name).add(loan.id, new File(['agreement'], 'loan.pdf', { type: 'application/pdf' }))
+    const document = await createLoanDocumentRepository(name).add(loan.id, new File(['agreement'], 'loan.pdf', { type: 'application/pdf' }))
     const db = await openDB(name)
     await db.clear('syncOutbox')
     db.close()
     const { engine, rows, files, transport } = fixture()
     const review = await engine.review()
-    const [localBackup, cloudBackup] = await backups(review)
-    await engine.initialize(review, 'local', localBackup, cloudBackup)
-    expect(rows.get(`transactions:${saved.id}`)?.data).toEqual(saved)
-    expect(files.size).toBe(1)
+    expect(review.deviceOnlyRecords).toBe(3)
+    await engine.initialize(review)
+    expect(rows.size).toBe(0)
+    expect(files.size).toBe(0)
     expect(transport.initialize).toHaveBeenCalledOnce()
     expect(await control.get()).toMatchObject({ enabled: true, paused: true })
     expect((await control.get()).setup).toBeUndefined()
     expect(await queue.list()).toEqual([])
     expect(await ledger.list()).toEqual([saved])
+    expect(await createLoanDocumentRepository(name).list(loan.id)).toHaveLength(1)
+    await control.pause(false)
+    await engine.run()
+    expect(await createLoanDocumentRepository(name).list(loan.id)).toMatchObject([{ id: document.id }])
   })
 
-  it('adopts cloud only after checking both backups and discards local pending saves atomically', async () => {
-    await ledger.add(exampleInput)
+  it('keeps cloud data, overlays pending edits, and excludes other device-only records', async () => {
+    const edited = await ledger.add(exampleInput)
+    const deviceOnly = await ledger.add({ ...exampleInput, description: 'Device only' })
+    const db = await openDB(name)
+    await db.clear('syncOutbox')
+    db.close()
+    await ledger.update(edited, { ...edited, description: 'Queued edit' })
     const { engine, rows } = fixture()
-    const remote = exampleTransaction({ id: 'remote', description: 'Cloud chosen' })
-    rows.set('transactions:remote', { collection: 'transactions', record_id: remote.id, data: { ...remote }, deleted: false })
+    const cloud = exampleTransaction({ id: 'remote', description: 'Cloud baseline' })
+    rows.set(`transactions:${cloud.id}`, {
+      collection: 'transactions', record_id: cloud.id, data: { ...cloud }, deleted: false,
+    })
     const review = await engine.review()
-    const [localBackup, cloudBackup] = await backups(review)
-    await expect(engine.initialize(review, 'cloud', {}, cloudBackup)).rejects.toThrow('not a supported')
-    expect(await queue.list()).toHaveLength(1)
-    expect((await control.get()).setup).toBeUndefined()
-    await engine.initialize(review, 'cloud', localBackup, cloudBackup)
-    expect(await ledger.list()).toEqual([remote])
+    expect(review.deviceOnlyRecords).toBe(1)
+    await engine.initialize(review)
+    expect(rows.get(`transactions:${cloud.id}`)?.data).toEqual(cloud)
+    expect(rows.get(`transactions:${edited.id}`)?.data).toMatchObject({ description: 'Queued edit' })
+    expect(rows.has(`transactions:${deviceOnly.id}`)).toBe(false)
+    expect(await ledger.list()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: deviceOnly.id, description: 'Device only' }),
+      expect.objectContaining({ id: edited.id, description: 'Queued edit' }),
+      expect.objectContaining({ id: cloud.id, description: 'Cloud baseline' }),
+    ]))
     expect(await queue.list()).toEqual([])
-    expect(rows.size).toBe(1)
+    await control.pause(false)
+    await engine.run()
+    expect(await ledger.list()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: deviceOnly.id, description: 'Device only' }),
+      expect.objectContaining({ id: edited.id, description: 'Queued edit' }),
+      expect.objectContaining({ id: cloud.id, description: 'Cloud baseline' }),
+    ]))
+  })
+
+  it('applies queued deletes after earlier queued saves', async () => {
+    const saved = await ledger.add(exampleInput)
+    await ledger.remove(saved)
+    const { engine, rows, transport } = fixture()
+    rows.set(`transactions:${saved.id}`, {
+      collection: 'transactions', record_id: saved.id, data: { ...saved, description: 'Cloud copy' }, deleted: false,
+    })
+    const review = await engine.review()
+    expect(review.pending).toHaveLength(2)
+    await engine.initialize(review)
+    const desired = vi.mocked(transport.initialize!).mock.calls[0][2]
+    expect(desired).not.toContainEqual(expect.objectContaining({ collection: 'transactions', record_id: saved.id }))
+    expect(rows.has(`transactions:${saved.id}`)).toBe(false)
+    expect(await ledger.list()).toEqual([])
+  })
+
+  it('uploads queued attachment bytes with their frozen cloud metadata', async () => {
+    const loan = await createLoanRepository(name).save(exampleLoanInput({ direction: 'borrowed' }))
+    const document = await createLoanDocumentRepository(name).add(
+      loan.id, new File(['queued agreement'], 'loan.pdf', { type: 'application/pdf' }),
+    )
+    const { engine, rows, files } = fixture()
+    const review = await engine.review()
+    const attachmentOperation = review.pending.find((operation) => operation.attachments?.length)
+    expect(attachmentOperation).toBeDefined()
+    await engine.initialize(review)
+    const path = `${owner}/${loan.id}/${document.id}/${attachmentOperation!.operationId}`
+    expect(await files.get(path)?.text()).toBe('queued agreement')
+    expect(rows.get(`loanDocuments:${document.id}`)?.data).toMatchObject({
+      id: document.id, loanId: loan.id, objectPath: path, size: 16,
+    })
   })
 
   it('rejects edits made after review without staging or sending a replacement', async () => {
     await ledger.add(exampleInput)
     const { engine, transport } = fixture()
     const review = await engine.review()
-    const copies = await backups(review)
     await ledger.add({ ...exampleInput, description: 'Concurrent edit' })
-    await expect(engine.initialize(review, 'local', ...copies)).rejects.toThrow('changed after review')
+    await expect(engine.initialize(review)).rejects.toThrow('changed after review')
     expect(transport.initialize).not.toHaveBeenCalled()
     expect((await control.get()).setup).toBeUndefined()
     expect(await queue.list()).toHaveLength(2)
@@ -144,13 +191,12 @@ describe('durable first-sync activation and manual controller', () => {
     const saved = await ledger.add(exampleInput)
     const { engine, transport, rows, guard } = fixture()
     const review = await engine.review()
-    const copies = await backups(review)
     const initialize = vi.mocked(transport.initialize!).getMockImplementation()!
     vi.mocked(transport.initialize!).mockImplementationOnce(async (...args) => {
       await initialize(...args)
       throw new Error('Response lost')
     })
-    await expect(engine.initialize(review, 'local', ...copies)).rejects.toThrow('Response lost')
+    await expect(engine.initialize(review)).rejects.toThrow('Response lost')
     const staged = await control.get()
     expect(staged.setup?.operationId).toBeTruthy()
     expect(await queue.list()).toHaveLength(1)
@@ -171,11 +217,10 @@ describe('durable first-sync activation and manual controller', () => {
     const saved = await ledger.add(exampleInput)
     const { engine, rows } = fixture()
     const review = await engine.review()
-    const copies = await backups(review)
     rows.set('transactions:new', {
       collection: 'transactions', record_id: 'new', data: { ...exampleTransaction({ id: 'new' }) }, deleted: false,
     })
-    await expect(engine.initialize(review, 'local', ...copies)).rejects.toThrow('Cloud changed')
+    await expect(engine.initialize(review)).rejects.toThrow('Cloud changed')
     expect((await control.get()).setup).toBeDefined()
     await engine.cancelSetup()
     expect(await control.get()).toEqual({ enabled: false, paused: true })
@@ -188,7 +233,6 @@ describe('durable first-sync activation and manual controller', () => {
     const saved = await ledger.add(exampleInput)
     const { engine, transport } = fixture()
     const review = await engine.review()
-    const copies = await backups(review)
     const put = IDBObjectStore.prototype.put
     const failure = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
       if (this.name === 'syncControl' && typeof value === 'object' && value !== null && 'enabled' in value && value.enabled) {
@@ -196,7 +240,7 @@ describe('durable first-sync activation and manual controller', () => {
       }
       return put.call(this, value, key)
     })
-    await expect(engine.initialize(review, 'local', ...copies)).rejects.toThrow('Quota full')
+    await expect(engine.initialize(review)).rejects.toThrow('Quota full')
     expect((await control.capture()).records).toEqual([{ collection: 'transactions', record: saved }])
     expect(await queue.list()).toHaveLength(1)
     expect((await control.get()).setup).toBeDefined()
@@ -210,7 +254,7 @@ describe('durable first-sync activation and manual controller', () => {
     const { engine, transport } = fixture()
     await expect(engine.run()).rejects.toThrow('paused')
     const review = await engine.review()
-    await engine.initialize(review, 'local', ...await backups(review))
+    await engine.initialize(review)
     await expect(engine.run()).rejects.toThrow('paused')
     await control.pause(false)
     await ledger.add(exampleInput)
@@ -226,7 +270,7 @@ describe('durable first-sync activation and manual controller', () => {
   it('does not acknowledge an accepted save if pause occurs during the network request', async () => {
     const { engine, transport } = fixture()
     const review = await engine.review()
-    await engine.initialize(review, 'local', ...await backups(review))
+    await engine.initialize(review)
     await control.pause(false)
     await ledger.add(exampleInput)
     const apply = vi.mocked(transport.apply).getMockImplementation()!
@@ -248,7 +292,7 @@ describe('durable first-sync activation and manual controller', () => {
     await ledger.add(exampleInput)
     const review = await engine.review()
     vi.mocked(transport.initialize!).mockResolvedValueOnce({ operation_id: 'wrong' })
-    await expect(engine.initialize(review, 'local', ...await backups(review))).rejects.toThrow('Invalid first-sync')
+    await expect(engine.initialize(review)).rejects.toThrow('Invalid first-sync')
     expect(await queue.list()).toHaveLength(1)
     expect((await control.get()).setup).toBeDefined()
   })
@@ -262,21 +306,19 @@ describe('durable first-sync activation and manual controller', () => {
     expect(action).not.toHaveBeenCalled()
   })
 
-  it('rejects oversized complete-ledger replacement before staging or uploading', async () => {
-    const { engine, transport } = fixture()
-    await ledger.list()
-    const database = await openDB(name)
-    const tx = database.transaction('transactions', 'readwrite')
+  it('rejects an oversized cloud baseline before staging or uploading', async () => {
+    const { engine, transport, rows } = fixture()
     for (let index = 0; index < 1001; index++) {
-      await tx.store.add(exampleTransaction({ id: `record-${index}` }))
+      const record = exampleTransaction({ id: `record-${index}` })
+      rows.set(`transactions:${record.id}`, {
+        collection: 'transactions', record_id: record.id, data: { ...record }, deleted: false,
+      })
     }
-    await tx.done
-    database.close()
     const review = await engine.review()
-    await expect(engine.initialize(review, 'local', ...await backups(review))).rejects.toThrow('1000 combined changes')
+    await expect(engine.initialize(review)).rejects.toThrow('1000 records')
     expect((await control.get()).setup).toBeUndefined()
     expect(transport.initialize).not.toHaveBeenCalled()
     expect(transport.upload).not.toHaveBeenCalled()
-    expect((await control.capture()).records).toHaveLength(1001)
+    expect((await control.capture()).records).toHaveLength(0)
   })
 })

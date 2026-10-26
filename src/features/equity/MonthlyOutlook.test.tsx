@@ -51,7 +51,7 @@ describe('next month outlook', () => {
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-10')
     await user.click(toggle)
     chart = screen.getByRole('region', { name: 'Monthly outflow trends' })
-    expect(within(chart).getByRole('img', { name: 'Sept 26: Total ₹600.00, Expenses ₹600.00, Investments ₹0.00' })).toBeInTheDocument()
+    expect(within(chart).getByRole('img', { name: 'Sept 26: Total ₹600, Expenses ₹600, Investments ₹0' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'October 2026' }))
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('region', { name: 'Monthly outflow trends' })).not.toBeInTheDocument()
@@ -93,14 +93,14 @@ describe('next month outlook', () => {
     expect(screen.getByRole('combobox', { name: 'Outlook month' })).toHaveValue('2026-11')
     expect(screen.queryByRole('heading', { name: 'November 2026' })).not.toBeInTheDocument()
     expect(within(totals).getAllByRole('article')).toHaveLength(3)
-    expect(within(totals).getByText('Expenses').parentElement).toHaveTextContent('₹71,100.00')
-    expect(within(totals).getByText('Investments').parentElement).toHaveTextContent('₹14,000.00')
-    expect(within(totals).getByText('Total projected').parentElement).toHaveTextContent('₹85,100.00')
+    expect(within(totals).getByText('Expenses').parentElement).toHaveTextContent('₹71,100')
+    expect(within(totals).getByText('Investments').parentElement).toHaveTextContent('₹14,000')
+    expect(within(totals).getByText('Projected outflow').parentElement).toHaveTextContent('₹85,100')
     const breakdown = screen.getByRole('table')
     for (const [label, amount] of [
-      ['P2P repayments', '₹9,000.00'], ['Credit cards', '₹8,000.00'],
-      ['SIP', '₹2,000.00'], ['Chits', '₹3,000.00'], ['Home loan', '₹10,000.00'],
-      ['Personal loan', '₹5,000.00'], ['Insurance', '₹48,000.00'], ['Expenses', '₹100.00'],
+      ['P2P repayments', '₹9,000'], ['Credit cards', '₹8,000'],
+      ['SIP', '₹2,000'], ['Chits', '₹3,000'], ['Home loan', '₹10,000'],
+      ['Personal loan', '₹5,000'], ['Insurance', '₹48,000'], ['Expenses', '₹100'],
     ]) {
       expect(within(breakdown).getByRole('row', { name: new RegExp(`^${label} `) })).toHaveTextContent(amount)
       expect(within(breakdown).getByRole('row', { name: new RegExp(`^${label} `) }).querySelector('.outlook-unpaid') !== null)
@@ -124,8 +124,8 @@ describe('next month outlook', () => {
     await screen.findByRole('region', { name: 'Monthly projection totals' })
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-10')
     let sip = screen.getByRole('row', { name: /^SIP / })
-    expect(sip.querySelector('.outlook-unpaid')).toHaveTextContent('₹2,000.00')
-    expect(within(sip).getByText('₹1,000.00 unpaid')).toBeVisible()
+    expect(sip.querySelector('.outlook-unpaid')).toHaveTextContent('₹2,000')
+    expect(within(sip).getByText('₹1,000 unpaid')).toBeVisible()
     expect(screen.getByRole('row', { name: /^Expenses / }).querySelector('.outlook-unpaid')).toBeNull()
 
     ledger.mockResolvedValue([{ ...payment, amount_paise: 200000 }])
@@ -134,7 +134,7 @@ describe('next month outlook', () => {
     await screen.findByRole('region', { name: 'Monthly projection totals' })
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-10')
     sip = screen.getByRole('row', { name: /^SIP / })
-    expect(sip).toHaveTextContent('₹2,000.00')
+    expect(sip).toHaveTextContent('₹2,000')
     expect(sip.querySelector('.outlook-unpaid')).toBeNull()
 
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-09')
@@ -163,8 +163,9 @@ describe('next month outlook', () => {
     await insuranceRepository.save(insuranceInput({ first_due_date: '2026-12-20', annual_premium_paise: 2500000 }))
     render(<MonthlyOutlook />)
     const reminders = await screen.findByRole('region', { name: 'Insurance renewals due within 60 days' })
+    expect(screen.getByLabelText('Outlook month')).toHaveValue('2026-11')
     expect(within(reminders).getByText('Car insurance')).toBeInTheDocument()
     expect(reminders).toHaveTextContent('20 Dec 2026 · 56 days')
-    expect(reminders).toHaveTextContent('₹25,000.00')
+    expect(reminders).toHaveTextContent('₹25,000')
   })
 })

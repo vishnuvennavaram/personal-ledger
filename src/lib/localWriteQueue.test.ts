@@ -22,6 +22,17 @@ afterEach(async () => {
 })
 
 describe('durable local write queue foundation', () => {
+  it('announces committed local saves so sync status can refresh', async () => {
+    const changed = vi.fn()
+    window.addEventListener('ledger-sync-queue-changed', changed)
+    try {
+      await queue.commit([change()])
+      expect(changed).toHaveBeenCalledOnce()
+    } finally {
+      window.removeEventListener('ledger-sync-queue-changed', changed)
+    }
+  })
+
   it('atomically persists local changes and frozen operation payloads across reopening', async () => {
     const changes = [change()]
     const pending = queue.commit(changes)
@@ -132,7 +143,7 @@ describe('durable local write queue foundation', () => {
     database.close()
     expect(await queue.list()).toEqual([])
     const upgraded = await openDB(name)
-    expect(upgraded.version).toBe(14)
+    expect(upgraded.version).toBe(15)
     expect(await upgraded.get('transactions', record.id)).toEqual(record)
     upgraded.close()
   })
@@ -161,7 +172,7 @@ describe('durable local write queue foundation', () => {
     expect(writes[0].changes).toEqual(pending.changes)
     expect(await writes[0].attachments![0].document!.file.text()).toBe('preserved')
     const upgraded = await openDB(name)
-    expect(upgraded.version).toBe(14)
+    expect(upgraded.version).toBe(15)
     expect(upgraded.objectStoreNames.contains('syncControl')).toBe(true)
     expect(await upgraded.getAll('syncControl')).toEqual([])
     expect(await upgraded.get('transactions', record.id)).toEqual(record)
