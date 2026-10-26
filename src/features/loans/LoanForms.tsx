@@ -10,15 +10,15 @@ import { formatLoanMoney } from '../../lib/money'
 import { useOutsideDismiss } from '../../lib/useOutsideDismiss'
 import { AmountInput } from '../../components/AmountInput'
 
-export function LoanDialog({ title, children, busy, onCancel }: {
-  title: string; children: ReactNode; busy: boolean; onCancel: () => void
+export function LoanDialog({ title, children, busy, onCancel, className = '' }: {
+  title: string; children: ReactNode; busy: boolean; onCancel: () => void; className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useOutsideDismiss(ref, onCancel, busy)
   useEffect(() => { ref.current?.showModal() }, [])
   return (
-    <dialog ref={ref} className="editor-dialog loan-dialog" aria-labelledby={titleId}
+    <dialog ref={ref} className={`editor-dialog loan-dialog ${className}`} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); event.stopPropagation(); if (!busy) onCancel() }}>
       <div className="section-heading">
         <h2 id={titleId}>{title}</h2>
@@ -41,12 +41,11 @@ export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
   const [pendingTerms, setPendingTerms] = useState<LoanInput | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const interestFreeBorrow = direction === 'borrowed' && (!loan || loan.annual_rate_bps === 0)
 
   function loanInput(): LoanInput {
     return {
       name, platform: loan?.platform ?? 'Personal', direction, principal_paise: parseWholeRupees(principal),
-      annual_rate_bps: interestFreeBorrow ? 0 : parseRate(rate), start_date: date,
+      annual_rate_bps: parseRate(rate), start_date: date,
       payments: loan?.payments ?? [], commitments: loan?.commitments ?? [],
     }
   }
@@ -115,10 +114,8 @@ export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
         <input id="loan-name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Friend - January loan" />
         <label htmlFor="loan-principal">Original principal (whole INR)</label>
         <AmountInput id="loan-principal" inputMode="numeric" required value={principal} onChange={(event) => setPrincipal(event.target.value)} />
-        {interestFreeBorrow ? <p className="form-note">Borrow is interest-free. Record repayments to track what you still need to return.</p> : <>
         <label htmlFor="loan-rate">Annual interest rate (%)</label>
-        <input id="loan-rate" inputMode="decimal" required value={rate} onChange={(event) => setRate(event.target.value)} placeholder="e.g. 12 (enter 0 for interest-free)" />
-        </>}
+        <input id="loan-rate" inputMode="decimal" required value={rate} onChange={(event) => setRate(event.target.value)} placeholder="e.g. 12; enter 0 if interest-free" />
         <label htmlFor="loan-date">Original loan date</label>
         <input id="loan-date" type="date" min="1000-01-01" max={todayLocal()} required value={date} onChange={(event) => setDate(event.target.value)} />
         {!loan && <>
@@ -133,10 +130,7 @@ export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
             Includes original principal plus interest through this date, assuming no earlier repayments.
           </p>}
           {payoffError && <p className="error" role="alert">{payoffError}</p>}
-          <p className="form-note">Leave blank if no end date is agreed. This saves an agreed full-payoff amount, not an actual payment.
-            Later repayments or term edits do not automatically rewrite that agreement.</p>
         </>}
-        <p className="form-note">Enter the original amount, then record every past repayment. Open Projections to estimate future interest and total owed.</p>
         {loan && <p className="form-note">Changing terms recalculates the entire repayment history. No existing payment will be silently discarded.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary full-width" type="submit">{saving ? 'Saving...' : loan ? 'Save loan terms' : 'Create loan'}</button>
@@ -156,7 +150,7 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
   loan: Loan; kind: 'payment' | 'commitment'; entry?: LoanPayment | LoanCommitment
   onSave: (input: LoanInput) => Promise<void>; onBusy: (busy: boolean) => void
 }) {
-  const [date, setDate] = useState(entry?.date ?? todayLocal())
+  const [date, setDate] = useState(entry?.date ?? (kind === 'payment' ? '' : todayLocal()))
   const [amount, setAmount] = useState(entry ? String(entry.amount_paise / 100) : '')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -166,16 +160,41 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
   const [manualInterest, setManualInterest] = useState(() =>
     entry && 'interest_override_paise' in entry && entry.interest_override_paise !== undefined
       ? String(entry.interest_override_paise / 100) : '')
-  const [splitInputError, setSplitInputError] = useState('')
-  const [principalDraft, setPrincipalDraft] = useState<string | null>(null)
+  const [manualPrincipal, setManualPrincipal] = useState(() => entry
+    ? String((entry.amount_paise - ('interest_override_paise' in entry ? entry.interest_override_paise ?? 0 : 0)) / 100)
+    : '')
 
   function parseInterest(value: string): number {
     return /^0+$/.test(value.trim()) ? 0 : parseWholeRupees(value)
   }
 
+  let splitError = ''
+  if (kind === 'payment' && manualSplit && amount.trim()) {
+    try {
+      const total = parseWholeRupees(amount)
+      if (!manualInterest.trim() || !manualPrincipal.trim()) throw new Error('Enter both interest and principal portions.')
+      const interest = parseInterest(manualInterest)
+      const principal = parseInterest(manualPrincipal)
+      if (interest + principal !== total) {
+        throw new Error(`Interest ${formatLoanMoney(interest)} + principal ${formatLoanMoney(principal)} must equal total payment ${formatLoanMoney(total)}.`)
+      }
+    } catch (reason) {
+      splitError = errorMessage(reason)
+    }
+  }
+
   function updatedInput(): LoanInput {
+    if (kind === 'payment' && !isValidDate(date)) throw new Error('Enter a valid payment date.')
     const record: LoanPayment = { id: entryId, date, amount_paise: parseWholeRupees(amount) }
-    if (kind === 'payment' && manualSplit) record.interest_override_paise = parseInterest(manualInterest)
+    if (kind === 'payment' && manualSplit) {
+      const total = parseWholeRupees(amount)
+      const interest = parseInterest(manualInterest)
+      const principal = parseInterest(manualPrincipal)
+      if (interest + principal !== total) {
+        throw new Error(`Interest ${formatLoanMoney(interest)} + principal ${formatLoanMoney(principal)} must equal total payment ${formatLoanMoney(total)}.`)
+      }
+      record.interest_override_paise = interest
+    }
     const entries = entry
       ? loan[field].map((item) => item.id === entry.id ? record : item)
       : [...loan[field], record]
@@ -184,7 +203,7 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
 
   let allocation: PaymentAllocation | undefined
   let allocationError = ''
-  if (kind === 'payment' && amount.trim()) {
+  if (kind === 'payment' && amount.trim() && isValidDate(date) && !splitError) {
     try {
       const input = updatedInput()
       allocation = calculateLoan(input, date).allocations.find((item) => item.id === entryId)
@@ -195,7 +214,7 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
 
   let closing: bigint | undefined
   let previewError = ''
-  if (date >= loan.start_date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (kind === 'commitment' && date >= loan.start_date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
     try {
       const previousPayments = kind === 'commitment' ? loan.payments : loan.payments.filter((item) => item.id !== entry?.id
         && (item.date < date || (item.date === date && (!entry || loan.payments.indexOf(item) < loan.payments.indexOf(entry)))))
@@ -220,20 +239,23 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
     }
   }
   return (
-    <form onSubmit={submit} noValidate>
+    <form className="loan-entry-form" onSubmit={submit} noValidate>
       <fieldset disabled={saving}>
-        <p>{loan.name} &middot; {kind === 'payment' ? loan.direction === 'lent' ? 'Payment received' : 'Payment made' : 'Agreed repayment, not an actual payment'}</p>
+        <p className="loan-entry-context">
+          <strong>{loan.name}</strong>
+          <span>{kind === 'payment' ? loan.direction === 'lent' ? 'Payment received' : 'Payment made' : 'Agreed repayment, not an actual payment'}</span>
+        </p>
         <label htmlFor="entry-date">{kind === 'payment' ? 'Payment date' : 'Due date'}</label>
         <input id="entry-date" type="date" min={loan.start_date} max={kind === 'payment' ? todayLocal() : '9999-12-31'} required
           value={date} onChange={(event) => setDate(event.target.value)} />
         {closing !== undefined && <div className="closing-preview">
-          <p role="status">{kind === 'payment' ? 'Amount to close before this payment: ' : 'Estimated closing amount on due date (no further payments): '}<strong>{formatLoanMoney(closing)}</strong></p>
+          <p role="status">Estimated closing amount on due date (no further payments): <strong>{formatLoanMoney(closing)}</strong></p>
           {closing > 0n && <button type="button" className="text-button" onClick={() => setAmount(String(closing / 100n))}>Use closing amount</button>}
         </div>}
         {previewError && <p className="error" role="alert">{previewError}</p>}
         <label htmlFor="entry-amount">{kind === 'payment' ? 'Total payment (whole INR)' : 'Agreed total amount (whole INR)'}</label>
         <AmountInput id="entry-amount" inputMode="numeric" value={amount} required onChange={(event) => {
-          setAmount(event.target.value); setPrincipalDraft(null); setSplitInputError('')
+          setAmount(event.target.value)
         }} />
         {allocation && <section className="closing-preview" aria-label="Payment allocation preview" aria-live="polite">
           <strong>This payment will cover</strong>
@@ -242,20 +264,18 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
             <div><dt>Principal payment</dt><dd>{formatLoanMoney(allocation.principal_paise)}</dd></div>
             <div><dt>Remaining amount to close</dt><dd>{formatLoanMoney(allocation.remaining_paise)}</dd></div>
           </dl>
-          <p>Preview for the selected payment date. Nothing is saved yet.</p>
         </section>}
         {allocationError && <p className="error" role="alert">Cannot preview this payment. {allocationError}</p>}
         {kind === 'payment' && <div className="payment-adjustments">
-          <label htmlFor="adjusted-total">Adjust total payment (whole INR)</label>
-          <AmountInput id="adjusted-total" inputMode="numeric" value={amount} onChange={(event) => {
-            setAmount(event.target.value); setPrincipalDraft(null); setSplitInputError('')
-          }} />
           <label className="manual-split-toggle">
             <input type="checkbox" checked={manualSplit} onChange={(event) => {
               setManualSplit(event.target.checked)
-              setSplitInputError('')
-              setPrincipalDraft(null)
-              if (event.target.checked) setManualInterest(allocation ? String(allocation.interest_paise / 100n) : '0')
+              if (event.target.checked) {
+                const interest = allocation?.interest_paise ?? 0n
+                const principal = allocation?.principal_paise ?? 0n
+                setManualInterest(String(interest / 100n))
+                setManualPrincipal(String(principal / 100n))
+              }
             }} />
             Adjust interest / principal split
           </label>
@@ -263,42 +283,21 @@ export function LoanEntryForm({ loan, kind, entry, onSave, onBusy }: {
             <label htmlFor="adjusted-interest">Interest portion (whole INR)</label>
             <AmountInput id="adjusted-interest" inputMode="numeric" value={manualInterest} onChange={(event) => {
               setManualInterest(event.target.value)
-              setPrincipalDraft(null)
-              setSplitInputError('')
             }} />
             <label htmlFor="adjusted-principal">Principal portion (whole INR)</label>
-            <AmountInput id="adjusted-principal" inputMode="numeric"
-              value={principalDraft ?? (() => {
-                try {
-                  const principal = parseWholeRupees(amount) - parseInterest(manualInterest)
-                  return principal >= 0 ? String(principal / 100) : ''
-                } catch {
-                  return ''
-                }
-              })()}
-              onChange={(event) => {
-                setPrincipalDraft(event.target.value)
-                try {
-                  const principal = parseInterest(event.target.value)
-                  const total = parseWholeRupees(amount)
-                  if (principal > total) throw new Error('Principal cannot exceed the total payment.')
-                  setManualInterest(String((total - principal) / 100))
-                  setSplitInputError('')
-                } catch (reason) {
-                  setSplitInputError(errorMessage(reason))
-                }
-              }} />
-            <p className="form-note">The two portions always add up to the total. Unpaid interest stays pending without compounding.
-              Adjusted principal changes future interest. Portions cannot exceed accrued interest or outstanding principal.</p>
-            {splitInputError && <p className="error" role="alert">{splitInputError}</p>}
+            <AmountInput id="adjusted-principal" inputMode="numeric" value={manualPrincipal}
+              onChange={(event) => setManualPrincipal(event.target.value)} />
+            {splitError && <p className="error" role="alert">{splitError}</p>}
           </>}
         </div>}
-        <p className="form-note">{kind === 'payment'
-          ? 'Interest is cleared first by default. Enter the total for an automatic split, or adjust the portions above. Future payments belong in Commitments.'
-          : 'Add one final commitment or several installments. Dates and totals are your agreed plan, not a promise of returns.'}</p>
+        {kind === 'commitment' && <p className="form-note">
+          Add one final commitment or several installments. Dates and totals are your agreed plan, not a promise of returns.
+        </p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary full-width" type="submit" disabled={!!splitInputError}>{saving ? 'Saving...' : kind === 'payment' ? 'Save payment' : 'Save commitment'}</button>
       </fieldset>
+      <button className="primary full-width" type="submit" disabled={saving || !!splitError}>
+        {saving ? 'Saving...' : kind === 'payment' ? 'Save payment' : 'Save commitment'}
+      </button>
     </form>
   )
 }

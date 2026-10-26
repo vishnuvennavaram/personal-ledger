@@ -8,13 +8,16 @@
 .secondary.reload-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 8px; flex-shrink: 0; background: transparent; color: var(--accent); border: 1px solid transparent; }
 .secondary.reload-button:hover:not(:disabled) { background: transparent; color: var(--accent-hover); border-color: currentColor; }
 .reload-button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.card-payment-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
-.card-payment-actions { display: flex; justify-content: flex-end; gap: 10px; margin-left: auto; }
-.card-payment-actions > button { flex-shrink: 0; }
-.card-add-button { font-weight: 700; border: 1px solid var(--accent-border); }
-.card-average-info { min-width: 0; margin-right: auto; text-align: left; font-size: .78rem; color: #607064; }
+.card-tabs-toolbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; }
+.card-tabs { display: flex; flex: 1 1 auto; min-width: 0; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.card-tab { flex: 0 0 auto; max-width: min(240px, 55vw); overflow: hidden; padding: 8px 14px; border: 1px solid #d5ded6; border-radius: 999px; background: #f5f7f3; color: #526257; text-overflow: ellipsis; white-space: nowrap; }
+.card-tab[aria-selected="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
+.card-add-button { min-height: 36px; flex: 0 0 auto; padding: 7px 12px; font-size: .76rem; font-weight: 700; border: 1px solid var(--accent-border); }
+.card-average-info { min-width: 0; margin: 0 0 12px; padding: 8px 0; text-align: left; font-size: .78rem; color: #607064; }
 .card-average-info strong { color: var(--accent); }
 .card-average-info small { display: block; margin-top: 3px; font-size: .68rem; }
+.card-payment-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.card-payment-actions > button { flex-shrink: 0; }
 .welcome { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0 16px; }
 .eyebrow { font-size: .65rem; font-weight: 700; letter-spacing: .12em; color: #66786b; margin-bottom: 12px; }
 .welcome h1 { margin-bottom: 12px; }
@@ -78,7 +81,6 @@
 .transaction-details p { font-size: .73rem; color: #6d786f; margin-bottom: 0; overflow-wrap: anywhere; }
 .transaction-value { text-align: right; max-width: 240px; overflow-wrap: anywhere; }
 .transaction-value strong { display: block; font-size: .95rem; font-variant-numeric: tabular-nums; }
-.transaction-value > span { display: block; font-size: .7rem; margin-top: 5px; color: #6d786f; }
 .transaction-actions { display: flex; }
 .ledger-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 26px; }
 .ledger-footer p { color: #69756b; font-size: .73rem; margin: 0; }

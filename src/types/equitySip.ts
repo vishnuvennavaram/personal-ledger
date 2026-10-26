@@ -3,6 +3,7 @@ export interface EquityFund {
   name: string
   monthly_amount_paise: number | null
   annual_growth_percent?: number
+  skipped_months?: string[]
 }
 
 export interface EquityContributionAllocation {

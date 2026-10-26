@@ -4,7 +4,7 @@ import { exampleTransaction } from '../../test/fixtures'
 import type { Transaction } from '../../types/transaction'
 import { TransactionHistory } from './TransactionHistory'
 
-describe('transaction category labels', () => {
+describe('transaction history rows', () => {
   it('downloads only supplied filtered rows as UTF-8 CSV and cleans up the URL', async () => {
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:transactions')
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -61,7 +61,7 @@ describe('transaction category labels', () => {
     { category: 'Food & groceries' },
     { category: 'SIP', type: 'investment', equity_contribution_id: 'contribution' },
     { category: 'Salary', type: 'income' },
-  ])('shows $category beneath the amount without changing the type', (overrides) => {
+  ])('shows category with date, a single amount, and keeps the type', (overrides) => {
     const transaction = exampleTransaction(overrides)
     render(<TransactionHistory
       transactions={[transaction]} totalCount={1}
@@ -72,7 +72,9 @@ describe('transaction category labels', () => {
 
     const row = screen.getByRole('listitem')
     const value = row.querySelector('.transaction-value')
-    expect(value?.querySelector('span')).toHaveTextContent(transaction.category)
+    expect(row.querySelector('.transaction-details p')).toHaveTextContent(transaction.category)
+    expect(row.querySelector('.transaction-details p')).toHaveTextContent(/·/)
+    expect(value?.querySelectorAll('span')).toHaveLength(0)
     expect(value?.querySelector('strong')).toHaveClass(transaction.type)
     expect(value?.querySelector('strong')).toHaveTextContent(
       transaction.type === 'income' ? '+₹125.50' : transaction.type === 'expense' ? '-₹125.50' : '₹125.50',

@@ -17,7 +17,7 @@ automatic upload occurs.
 | Chits | Installment schedules, assumed-paid investments and payout/closure tracking |
 | Loans | One home loan and one personal loan, EMI schedules, part payments and rate resets |
 | P2P | Lending/borrowing, interest, repayments, projections, statements and local attachments |
-| Insurance | Annual policies and premium payments |
+| Insurance | Annual policies with policy numbers, renewal dates and premium payments |
 | Transactions | Additional income/expenses, linked records, date/type/category filters and CSV export |
 | Admin | Server-checked invite/revoke access; cross-account hard reset is unavailable |
 
@@ -29,6 +29,8 @@ automatic upload occurs.
   appear there instead of in a separate insurance reminder panel.
 - Elapsed loan EMIs and chit installments are assumed paid, not bank-confirmed.
 - Manage linked transactions in their owning section to avoid duplicate entries.
+- A fund’s SIP can be skipped for the current month; it no longer counts as
+  pending for that month, while future monthly plans remain unchanged.
 - New amount inputs accept Indian or international comma grouping and round
   decimal entry to the nearest whole rupee. SIP plans and card payments allow
   zero and are capped at ₹5 lakh.

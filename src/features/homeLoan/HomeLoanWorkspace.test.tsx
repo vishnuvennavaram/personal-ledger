@@ -105,8 +105,8 @@ describe('Home Loan workspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
     const row = (await screen.findByText('My home bank EMI (assumed paid)')).closest('li')!
-    expect(row.querySelector('.transaction-value > span')).toHaveTextContent('Home Loan')
-    expect(within(row).getByText('Manage in Loans')).toBeInTheDocument()
+    expect(row.querySelector('.transaction-value > span')).toBeNull()
+    expect(within(row).queryByText(/Manage in/)).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Loans' }))

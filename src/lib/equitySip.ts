@@ -60,6 +60,12 @@ export function validateEquityPortfolio(input: EquityPortfolioInput): EquityPort
     if (!validGrowthRate(fund.annual_growth_percent ?? 0)) {
       throw new Error('Each fund growth assumption must be between -100% and 100%.')
     }
+    if (fund.skipped_months !== undefined
+      && (!Array.isArray(fund.skipped_months)
+        || fund.skipped_months.some((month) => typeof month !== 'string' || !isValidDate(`${month}-01`))
+        || new Set(fund.skipped_months).size !== fund.skipped_months.length)) {
+      throw new Error('Each skipped SIP month must be a unique valid month.')
+    }
     fundIds.add(fund.id)
     fundNames.add(name.toLowerCase())
   }
@@ -317,6 +323,12 @@ export function calculateMonthlyOutlook(
     projectedInvestments,
     projectedOutflow: projectedExpenses + projectedInvestments,
   }
+}
+
+export function plannedSIPForMonth(portfolio: EquityPortfolioInput | EquityPortfolio | null, month: string): bigint {
+  if (!portfolio || (portfolio.schedule_end_month && month > portfolio.schedule_end_month)) return 0n
+  return portfolio.funds.reduce((total, fund) =>
+    total + (fund.skipped_months?.includes(month) ? 0n : BigInt(fund.monthly_amount_paise ?? 0)), 0n)
 }
 
 export function calculateEquityProjection(

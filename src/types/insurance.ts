@@ -7,6 +7,7 @@ export interface InsurancePayment {
 
 export interface InsuranceInput {
   name: string
+  policy_number?: string
   insurer: string
   annual_premium_paise: number
   first_due_date: string

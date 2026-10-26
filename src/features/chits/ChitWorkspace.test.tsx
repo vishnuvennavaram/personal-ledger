@@ -84,7 +84,7 @@ describe('Chits workspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
     await screen.findAllByText('My chit installment (assumed paid)')
-    expect(screen.getAllByText('Manage in Chits').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Manage in Chits/)).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Ledger totals' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
     await user.selectOptions(await screen.findByLabelText('Outlook month'), '2026-11')
@@ -140,7 +140,7 @@ describe('Chits workspace', () => {
     expect(await ledgerRepository.list()).toMatchObject([{ type: 'income', amount_paise: 4800000 }])
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
     const payout = (await screen.findByText(/Family chit final payout/)).closest('li')!
-    expect(payout.querySelector('.transaction-value > span')).toHaveTextContent('Chit payout')
+    expect(payout.querySelector('.transaction-value > span')).toBeNull()
     expect(screen.queryByText('Manage in Chits')).not.toBeInTheDocument()
   })
 

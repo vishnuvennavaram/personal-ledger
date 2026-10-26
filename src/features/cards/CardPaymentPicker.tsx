@@ -7,11 +7,11 @@ import { formatMoney } from '../../lib/money'
 import { errorMessage } from '../../lib/errors'
 import { LoanDialog } from '../loans/LoanForms'
 
-export function CardPaymentPicker({ cards, onEdit, onDelete, onCancel }: {
-  cards: CreditCard[]; onEdit: (payment: CardPayment) => void
+export function CardPaymentPicker({ cards, initialCardId, onEdit, onDelete, onCancel }: {
+  cards: CreditCard[]; initialCardId?: string; onEdit: (payment: CardPayment) => void
   onDelete: (payment: CardPayment) => void; onCancel: () => void
 }) {
-  const [cardId, setCardId] = useState(cards[0]?.id ?? '')
+  const [cardId, setCardId] = useState(initialCardId ?? cards[0]?.id ?? '')
   const [months, setMonths] = useState(6)
   const [payments, setPayments] = useState<CardPayment[]>([])
   const [loading, setLoading] = useState(true)

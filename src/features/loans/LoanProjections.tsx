@@ -5,10 +5,11 @@ import { loanAnniversary } from '../../lib/loans'
 import { projectLoans } from '../../lib/loanProjections'
 import { formatCompactMoney, formatLoanMoney } from '../../lib/money'
 import { errorMessage } from '../../lib/errors'
-import { InfoDisclosure } from '../../components/InfoDisclosure'
 
 export function LoanProjections({ loans }: { loans: Loan[] }) {
   const today = todayLocal()
+  const firstDate = loans.filter((loan) => loan.direction === 'lent')
+    .reduce((earliest, loan) => loan.start_date < earliest ? loan.start_date : earliest, today)
   const [until, setUntil] = useState(() => loanAnniversary(today, 12))
   let points: ReturnType<typeof projectLoans> = []
   let error = ''
@@ -24,34 +25,21 @@ export function LoanProjections({ loans }: { loans: Loan[] }) {
   const step = ((maximum - baseline + increment * 5n - 1n) / (increment * 5n) || 1n) * increment
   const intervals = Number((maximum - baseline + step - 1n) / step) || 1
   const ceiling = baseline + BigInt(intervals) * step
-  const startTime = Date.parse(`${today}T00:00:00Z`)
+  const startTime = Date.parse(`${firstDate}T00:00:00Z`)
   const duration = Date.parse(`${until}T00:00:00Z`) - startTime
   const x = (date: string) => 62 + (Date.parse(`${date}T00:00:00Z`) - startTime) / duration * 316
   const y = (amount: bigint) => 230 - Number((amount - baseline) * 20000n / (ceiling - baseline)) / 100
   return (
-    <section className="card loan-projections" aria-labelledby="projections-title">
+    <section className="card loan-projections" aria-labelledby="projection-section-title">
+      <h2 className="sr-only" id="projection-section-title">Lent loan projections</h2>
       <div className="section-heading">
-        <h2 id="projections-title">Projections</h2>
+        <h3>Projections</h3>
         <label className="projection-date">Until
           <input aria-label="Projection end date" type="date"
             min={new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)}
             max="9999-12-31" value={until} onChange={(event) => setUntil(event.target.value)} />
         </label>
       </div>
-      <InfoDisclosure className="compact-info">
-        <summary>Projection details</summary>
-        <div className="info-content">
-      <p>All money currently pending on lent loans only.
-        Projected savings includes money still owed plus repayments assumed received on final commitment dates.
-        Once assumed repaid, that money stays in the total but earns no further interest.
-        No end date means interest continues. Past unpaid end dates remain outstanding.
-        No actual payments are created. Unpaid interest does not compound; received money is not reinvested.
-        Actual repayments received before today are not added back to this pending-money forecast.
-        Monthly periods start today, with extra points at payoff dates.</p>
-      {!error && <p>Y-axis starts at {formatLoanMoney(baseline)}, near the minimum projected amount, not necessarily zero.
-        Steps: {formatLoanMoney(step)}. Amounts shown are full totals, not just growth.</p>}
-        </div>
-      </InfoDisclosure>
       {error ? <p role="alert" className="error">{error}</p> : <>
         <div className="chart-legend">
           <span><i className="projection-total" aria-hidden="true" />Projected savings</span>

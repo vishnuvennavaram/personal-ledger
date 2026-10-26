@@ -20,7 +20,7 @@ import './equity.css'
 
 type FundDraft = { id: string; name: string; monthlyAmount: string }
 type ProjectionFundDraft = { id: string; monthlyAmount: string; growthRate: string }
-type Dialog = 'settings' | 'record' | 'planned' | 'removeContribution' | null
+type Dialog = 'settings' | 'record' | 'planned' | 'skip' | 'removeContribution' | null
 
 interface Props {
   onTransactionsChanged: () => void
@@ -156,6 +156,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         name: fund.name.trim(),
         monthly_amount_paise: optionalAmount(fund.monthlyAmount, { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
         annual_growth_percent: portfolio?.funds.find((saved) => saved.id === fund.id)?.annual_growth_percent ?? 0,
+        skipped_months: portfolio?.funds.find((saved) => saved.id === fund.id)?.skipped_months ?? [],
       }))
       const saved = await equitySipRepository.savePortfolio({
         current_value_paise: optionalAmount(currentValue, { allowZero: true }),
@@ -287,7 +288,26 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
   const [currentYear, currentMonth] = todayLocal().slice(0, 7).split('-').map(Number)
   const nextMonthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(currentYear, currentMonth, 1)))
+  const thisMonth = todayLocal().slice(0, 7)
+  const thisMonthLabel = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${thisMonth}-01T00:00:00Z`))
   const projectionAssumptionLabel = `Assumptions: ${projectionGrowthDraft}% current portfolio growth · monthly SIP and fund growth`
+
+  async function setFundSkipped(fund: EquityFund, skipped: boolean) {
+    if (!portfolio || busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const saved = await equitySipRepository.setFundSkippedMonth(fund.id, thisMonth, skipped, portfolio)
+      setPortfolio(saved)
+      setNotice(`${fund.name} SIP ${skipped ? 'skipped' : 'restored'} for ${thisMonthLabel}.`)
+    } catch (reason) {
+      setError(`Could not update SIP skip. ${errorMessage(reason)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <section className="equity-workspace" aria-labelledby="equity-title">
@@ -297,7 +317,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
           <p>Track your portfolio, fund-wise SIP plans, and actual contributions.</p>
         </div>
       </div>
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && !dialog && <p className="notice" role="status">{notice}</p>}
       {error && !dialog && <p className="error" role="alert">{error}</p>}
       {loading ? <p role="status">Opening SIP records...</p> : loadError ? <>
         <p className="error" role="alert">{loadError}</p>
@@ -387,9 +407,19 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
             <button className="secondary" onClick={openEstimation}>Portfolio estimation</button>
           </div>
           <div className="equity-primary-actions">
-            <button className="primary" disabled={!activeFunds.length} onClick={() => openRecord()}>
-              Record SIP now
-            </button>
+            <div className="equity-sip-actions">
+              <button className="primary" disabled={!activeFunds.length} onClick={() => openRecord()}>
+                Record SIP now
+              </button>
+              <button className="secondary equity-skip-button" disabled={!activeFunds.length}
+                aria-haspopup="dialog" onClick={() => {
+                  setError('')
+                  setNotice('')
+                  setDialog('skip')
+                }}>
+                Skip this month’s SIP
+              </button>
+            </div>
             <button className="secondary equity-settings-button" onClick={openSettings}>
               <span aria-hidden="true">↻</span> Current portfolio
             </button>
@@ -543,6 +573,26 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         {!activeFunds.length ? <p>No regular SIP funds are set up yet.</p> : <div className="equity-breakdown">
           {activeFunds.map((fund) => <div key={fund.id}><span>{fund.name}</span><strong>{formatCompactRupees(fund.monthly_amount_paise ?? 0)}</strong></div>)}
           <div className="equity-breakdown-total"><span>Total planned</span><strong>{formatCompactRupees(nextMonthContribution)}</strong></div>
+        </div>}
+      </LoanDialog>}
+
+      {dialog === 'skip' && <LoanDialog title={`Skip a SIP for ${thisMonthLabel}`} busy={busy} onCancel={() => setDialog(null)}>
+        <p className="loan-muted">A skipped fund will no longer count as pending for this month. Future months are unchanged.</p>
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {!activeFunds.length ? <p>No regular SIP funds are set up.</p> : <div className="equity-breakdown">
+          {activeFunds.map((fund) => {
+            const skipped = fund.skipped_months?.includes(thisMonth) ?? false
+            return <div key={fund.id}>
+              <span>{fund.name} · {formatCompactRupees(fund.monthly_amount_paise ?? 0)}
+                {skipped && <strong> · Skipped this month</strong>}
+              </span>
+              <button className={skipped ? 'secondary' : 'text-button'} disabled={busy}
+                onClick={() => void setFundSkipped(fund, !skipped)}>
+                {skipped ? 'Undo skip' : 'Skip'}
+              </button>
+            </div>
+          })}
         </div>}
       </LoanDialog>}
 

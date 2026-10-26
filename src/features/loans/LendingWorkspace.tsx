@@ -1,23 +1,70 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Loan, LoanInput } from '../../types/loan'
+import { RecordTile } from '../../components/RecordTile'
 import { loanRepository } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
 import { formatDate, isValidDate, todayLocal } from '../../lib/ledger'
-import { calculateLoan } from '../../lib/loans'
+import { calculateLoan, completedLoanMonths } from '../../lib/loans'
 import { formatLoanMoney } from '../../lib/money'
 import { LoanDialog, LoanEntryForm, LoanForm } from './LoanForms'
 import { LoanCashFlow } from './LoanCashFlow'
 import { LoanStatement } from './LoanStatement'
 import { LoanDocuments } from './LoanDocuments'
-import { LoanBalanceSummary } from './LoanBalanceSummary'
 import { LoanProjections } from './LoanProjections'
 import './loans.css'
-import { InfoDisclosure } from '../../components/InfoDisclosure'
 
 type Editor =
   | { kind: 'terms'; loan?: Loan }
   | { kind: 'payment'; loan: Loan; entryId?: string }
   | { kind: 'remove'; loan: Loan; field?: 'payments'; entryId?: string }
+  | { kind: 'deleteLoan'; loan?: Loan }
+
+function loanAgeLabel(months: number): string {
+  const years = Math.floor(months / 12)
+  const remainingMonths = months % 12
+  if (years && remainingMonths) return `${years} yr ${remainingMonths} months old`
+  if (years) return `${years} yr old`
+  return `${months} months old`
+}
+
+function LoanTotalTile({ direction, amount, onSelect }: {
+  direction: Loan['direction']; amount: string; onSelect?: () => void
+}) {
+  const label = `Total ${direction === 'lent' ? 'lent' : 'borrowed'}`
+  const content = <><p>{label}</p><strong>{amount}</strong></>
+  return onSelect
+    ? <button className="summary-card equity-clickable-tile loan-total-tile" aria-pressed="false" onClick={onSelect}>{content}</button>
+    : <div className="summary-card loan-total-tile loan-total-detail-tile" role="group" aria-label={label}>{content}</div>
+}
+
+function LoanSummaryTile({ loan, balance, direction, asOf, onSelect, onPay, leadingAction, className = '' }: {
+  loan: Loan
+  balance: ReturnType<typeof calculateLoan>
+  direction: Loan['direction']
+  asOf: string
+  onSelect?: () => void
+  onPay: () => void
+  leadingAction?: ReactNode
+  className?: string
+}) {
+  return <RecordTile className={`loan-record-tile ${className}`} title={loan.name} onSelect={onSelect}
+    leadingAction={leadingAction}
+    amountLabel={direction === 'lent' ? 'Outstanding amount to receive' : 'Outstanding loan amount to pay'}
+    amount={formatLoanMoney(balance.total)}
+    actions={<button className="primary record-pay-button" aria-label={`Record payment for ${loan.name}`} onClick={onPay}>Pay</button>}
+    metadata={<>
+      <div className="record-tile-metadata-item"><span>Amount:</span><strong>{formatLoanMoney(loan.principal_paise)}</strong></div>
+      <div className="record-tile-metadata-item"><span>Started:</span><strong>{formatDate(loan.start_date)}</strong></div>
+      <div className="record-tile-metadata-item"><span>Rate:</span><strong>{loan.annual_rate_bps / 100}%</strong></div>
+      <div className="record-tile-metadata-item"><span>Age: </span><strong>{loanAgeLabel(completedLoanMonths(loan.start_date, asOf))}</strong></div>
+    </>}
+    details={<>
+      <div className="record-tile-detail"><span>Pending principal</span><strong>{formatLoanMoney(balance.principal)}</strong></div>
+      <div className="record-tile-detail"><span>Pending interest</span><strong>{formatLoanMoney(balance.interest)}</strong></div>
+    </>}
+  />
+}
 
 interface Props {
   onTransactionsChanged?: () => void
@@ -34,6 +81,8 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
   const [asOf, setAsOf] = useState(todayLocal())
   const [selectedId, setSelectedId] = useState('')
   const [overall, setOverall] = useState(false)
+  const [editLoanOpen, setEditLoanOpen] = useState(false)
+  const [editLoanId, setEditLoanId] = useState('')
   const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent')
   const [projections, setProjections] = useState(false)
 
@@ -70,19 +119,25 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     setEditor(null)
   }
   async function remove() {
-    if (!editor || editor.kind !== 'remove' || busy) return
+    if (!editor || (editor.kind !== 'remove' && editor.kind !== 'deleteLoan') || busy) return
+    const loan = editor.loan
+    if (!loan) return
     setBusy(true)
     setActionError('')
     try {
-      if (editor.field) {
+      if (editor.kind === 'remove' && editor.field) {
         const saved = await loanRepository.save({
-          ...editor.loan, [editor.field]: editor.loan[editor.field].filter((item) => item.id !== editor.entryId),
-        }, editor.loan)
+          ...loan, [editor.field]: loan[editor.field].filter((item) => item.id !== editor.entryId),
+        }, loan)
         setLoans((current) => current.map((item) => item.id === saved.id ? saved : item))
       } else {
-        await loanRepository.remove(editor.loan)
+        await loanRepository.remove(loan)
         onTransactionsChanged?.()
-        setLoans((current) => current.filter((item) => item.id !== editor.loan.id))
+        setLoans((current) => current.filter((item) => item.id !== loan.id))
+        if (selectedId === loan.id) {
+          setSelectedId('')
+          setOverall(false)
+        }
       }
       setEditor(null)
       setNotice('Selected record removed. Remaining history has been recalculated.')
@@ -98,122 +153,175 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     setEditor(next)
   }
   const filtered = loans.filter((loan) => loan.direction === direction)
-  const selected = overall ? undefined : filtered.find((loan) => loan.id === selectedId) ?? filtered[0]
+  const selected = overall ? undefined : filtered.find((loan) => loan.id === selectedId)
   const balances = filtered.map((loan) => ({ loan, balance: calculateLoan(loan, asOf) }))
-  const principal = balances.reduce((total, item) => total + item.balance.principal, 0n)
-  const pendingInterest = balances.reduce((total, item) => total + item.balance.interest, 0n)
+  const totalOriginalPrincipal = balances.reduce((total, item) => total + BigInt(item.loan.principal_paise), 0n)
+  const totalRepaid = balances.reduce((total, item) => total + item.balance.paid, 0n)
+  const totalInterestPaid = balances.reduce((total, item) => total + item.balance.interestPaid, 0n)
   const selectedBalance = selected ? calculateLoan(selected, asOf) : undefined
 
   return (
     <section aria-labelledby="lending-title" className="lending-workspace">
-      <div className="welcome">
-        <div className="p2p-heading page-heading-content">
-          <div className="page-heading"><h1 id="lending-title">P2P</h1></div>
-          <InfoDisclosure className="compact-info">
-            <summary>About P2P</summary>
-            <div className="info-content"><p>Personal loans with friends, family, and people you know.</p></div>
-          </InfoDisclosure>
-          <InfoDisclosure className="compact-info">
-            <summary>Interest calculation</summary>
-            <div className="info-content">
-              <p>Simple interest on unpaid principal only. Annual rate / 12 per complete loan-anniversary month.
-                Partial months use days / 30, capped at one month. Anniversaries clamp to month-end and return to the original day when possible.</p>
-              <p>Interest is accrued up to the payment date, then the payment clears interest before principal by default.
-                You can adjust the split; unpaid interest stays pending without compounding. Reduced principal affects subsequent interest.</p>
-              <p>Interest is rounded to the nearest rupee (half up), using cumulative rounding within each month.
-                Completed-month interest is added before an anniversary-day payment.</p>
-              <p>Enter every repayment from the original loan date. Same-day payments follow entry order.
-                Closing estimates assume no further payments. No fees, tax, compounding, or defaults are modeled.</p>
-            </div>
-          </InfoDisclosure>
-        </div>
+      <div className="welcome p2p-header">
+        <h1 id="lending-title">P2P</h1>
         <div className="loan-actions p2p-section-tabs" role="group" aria-label="P2P sections">
           <button className="secondary projection-toggle" aria-pressed={!projections && direction === 'lent'}
             onClick={() => { setProjections(false); setDirection('lent'); setOverall(false); setSelectedId('') }}>Lent</button>
           <button className="secondary projection-toggle" aria-pressed={!projections && direction === 'borrowed'}
             onClick={() => { setProjections(false); setDirection('borrowed'); setOverall(false); setSelectedId('') }}>Borrowed</button>
-          <button className="secondary projection-toggle" aria-pressed={projections} disabled={loading || !!storageError}
-            onClick={() => { setDirection('lent'); setProjections(true) }}>Projections of Lent</button>
         </div>
       </div>
       {notice && <p className="notice" role="status">{notice}</p>}
       {storageError && <p className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loans</button></p>}
       {loading ? <p role="status">Opening loans...</p> : !storageError && (
         projections ? <LoanProjections loans={loans.filter((loan) => loan.direction === 'lent')} /> : <>
-          <section className="loan-groups card" aria-labelledby="personal-loans-title">
-            <div className="section-heading">
-              <h2 id="personal-loans-title">{direction === 'lent' ? 'Money lent' : 'Money borrowed'}</h2>
-              <button className="primary" onClick={() => open({ kind: 'terms' })}>Add loan</button>
-            </div>
-            {!balances.length && <p className="loan-muted">{loans.length ? `No ${direction === 'lent' ? 'lent' : 'borrowed'} loans yet.` : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
-            <div className="loan-select-list">
-              <button className={`loan-select ${overall || !selected ? 'selected' : ''}`} aria-pressed={overall || !selected}
-                onClick={() => setOverall(true)}><strong>Total {direction === 'lent' ? 'lent' : 'borrowed'}</strong>
-                <span>Principal and accrued interest</span></button>
-              {balances.map(({ loan, balance }) => (
-              <button key={loan.id} className={`loan-select ${selected?.id === loan.id ? 'selected' : ''}`} aria-pressed={selected?.id === loan.id}
-                onClick={() => { setSelectedId(loan.id); setOverall(false) }}>
-                <strong>{loan.name}</strong><span>{loan.direction === 'lent' ? 'Lent' : 'Borrow'} &middot; {loan.annual_rate_bps / 100}% annually</span>
-                <span>{!balance.started ? 'Not started as of this date' : balance.total === 0n ? 'Settled' : `Amount to close: ${formatLoanMoney(balance.total)}`}</span>
-              </button>
-            ))}</div>
-          </section>
-          <div className="loan-controls">
-            <label>Calculate as of
+          <div className="loan-date-row">
+            <label className="loan-as-of">Calculate as of
               <input aria-label="Calculate loans as of" type="date" min="1000-01-01" max="9999-12-31" value={asOf}
                 onChange={(event) => { if (isValidDate(event.target.value)) setAsOf(event.target.value) }} />
             </label>
+            <div className="loan-date-actions" role="group" aria-label="Loan actions">
+              {!selected && !overall && direction === 'lent' && <button className="secondary loan-projections-button" aria-label="Projections of Lent" aria-pressed={projections}
+                disabled={loading || !!storageError} onClick={() => { setDirection('lent'); setProjections(true) }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h17M7 15l4-4 3 2 6-7" /></svg>
+                <span>Projections</span>
+              </button>}
+            </div>
           </div>
-          <p className="loan-muted">Loan cards, details, and totals follow this section and calculation date. Actual payments after that date are excluded.</p>
-          {selected && selectedBalance && (
-            <section className="card loan-detail" aria-labelledby="loan-detail-title">
-              <div className="section-heading">
-                <div><p className="eyebrow">{selected.direction === 'lent' ? 'MONEY YOU LENT' : 'MONEY YOU BORROWED'}</p><h2 id="loan-detail-title">{selected.name}</h2></div>
-                <div className="loan-actions"><button className="text-button" onClick={() => open({ kind: 'terms', loan: selected })}>Edit terms</button>
-                  <button className="text-button danger" onClick={() => open({ kind: 'remove', loan: selected })}>Delete</button></div>
+          {!selected && !overall && <section className="loan-groups card" aria-labelledby="personal-loans-title">
+            <h2 className="sr-only" id="personal-loans-title">{direction === 'lent' ? 'Money lent' : 'Money borrowed'}</h2>
+            {!balances.length && <p className="loan-muted">{loans.length ? `No ${direction === 'lent' ? 'lent' : 'borrowed'} loans yet.` : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
+            <div className="loan-group-header">
+              <LoanTotalTile direction={direction} amount={formatLoanMoney(totalOriginalPrincipal)} onSelect={() => setOverall(true)} />
+              <div className="loan-group-actions" role="group" aria-label="Loan management actions">
+                <button className="primary" onClick={() => open({ kind: 'terms' })}>Add loan</button>
+                <button className="secondary" disabled={!filtered.length}
+                  onClick={() => { setEditLoanId(''); setEditLoanOpen(true) }}>Edit loan</button>
+                <button className="secondary record-delete-trigger" disabled={!loans.length}
+                  onClick={() => open({ kind: 'deleteLoan' })}>Delete loan</button>
               </div>
-              <p className="loan-muted">Original principal {formatLoanMoney(selected.principal_paise)} &middot; Started {formatDate(selected.start_date)} &middot; Annual rate {selected.annual_rate_bps / 100}%</p>
-              <LoanBalanceSummary principal={selectedBalance.principal} interest={selectedBalance.interest}
-                asOf={asOf} startDate={selected.start_date} />
-              <div className="section-heading"><h3>Actual repayment history</h3><button className="primary" onClick={() => open({ kind: 'payment', loan: selected })}>Record payment</button></div>
-              {!selected.payments.length && <p className="loan-muted">No repayments recorded. Add all past payments, even if they were irregular.</p>}
-              <ul className="loan-entry-list">{[...selected.payments].sort((a, b) => a.date.localeCompare(b.date)).map((payment) => {
-                const allocation = selectedBalance.allocations.find((item) => item.id === payment.id)
-                return <li key={payment.id}>
-                  <div><strong>{formatLoanMoney(payment.amount_paise)}</strong> &middot; {formatDate(payment.date)}
-                    <p>{allocation ? `Principal ${formatLoanMoney(allocation.principal_paise)} / interest ${formatLoanMoney(allocation.interest_paise)}`
-                      : 'After calculation date; excluded from the figures above.'}</p></div>
-                  {payment.interest_override_paise !== undefined && <span className="loan-muted">Manual split</span>}
-                  <div className="loan-actions">
-                    <button className="text-button" aria-label={`Edit payment on ${payment.date}`} onClick={() => open({ kind: 'payment', loan: selected, entryId: payment.id })}>Edit</button>
-                    <button className="text-button danger" aria-label={`Remove payment on ${payment.date}`} onClick={() => open({ kind: 'remove', loan: selected, field: 'payments', entryId: payment.id })}>Remove</button>
-                  </div>
-                </li>
-              })}</ul>
+            </div>
+            <div className="loan-tile-list" role="group" aria-label={`${direction === 'lent' ? 'Lent' : 'Borrowed'} loans`}>
+              {balances.map(({ loan, balance }) => (
+              <LoanSummaryTile key={loan.id} loan={loan} balance={balance} direction={direction} asOf={asOf}
+                onSelect={() => { setSelectedId(loan.id); setOverall(false) }}
+                onPay={() => open({ kind: 'payment', loan })} />
+            ))}
+            </div>
+          </section>}
+          {selected && selectedBalance && (
+            <section className="card loan-detail loan-selected-detail" aria-label={selected.name}>
+              <LoanSummaryTile loan={selected} balance={selectedBalance} direction={direction} asOf={asOf}
+                className="loan-detail-summary-tile"
+                leadingAction={<button className="secondary loan-back-button" aria-label="Back to all loans"
+                  onClick={() => { setOverall(false); setSelectedId('') }}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
+                </button>}
+                onPay={() => open({ kind: 'payment', loan: selected })} />
+              <div className="loan-statement-action">
+                <LoanStatement key={`${selected.id}:${selected.updated_at}:${asOf}`} loan={selected} asOf={asOf} />
+              </div>
+              <section className="loan-history" aria-labelledby="loan-history-title">
+                <div className="section-heading"><h4 id="loan-history-title">Actual repayment history</h4></div>
+                {!selected.payments.length && <p className="loan-muted">No repayments recorded. Add all past payments, even if they were irregular.</p>}
+                <ul className="loan-entry-list">{[...selected.payments].sort((a, b) => a.date.localeCompare(b.date)).map((payment) => {
+                  const allocation = selectedBalance.allocations.find((item) => item.id === payment.id)
+                  return <li key={payment.id}>
+                    <div className="loan-payment-header">
+                      <div className="loan-payment-primary">
+                        <span className="loan-payment-mark" aria-hidden="true">↗</span>
+                        <time dateTime={payment.date}>{formatDate(payment.date)}</time>
+                        <span className="loan-payment-separator" aria-hidden="true">|</span>
+                        <span className="loan-payment-amount">{formatLoanMoney(payment.amount_paise)}</span>
+                      </div>
+                      <div className="loan-actions">
+                        <button className="text-button p2p-icon-button" aria-label={`Edit payment on ${payment.date}`}
+                          title="Edit payment" onClick={() => open({ kind: 'payment', loan: selected, entryId: payment.id })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+                        </button>
+                        <button className="text-button danger p2p-icon-button" aria-label={`Remove payment on ${payment.date}`}
+                          title="Remove payment" onClick={() => open({ kind: 'remove', loan: selected, field: 'payments', entryId: payment.id })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v7m4-7v7" /></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="loan-payment-info">
+                      <p>{allocation ? `Principal ${formatLoanMoney(allocation.principal_paise)} / interest ${formatLoanMoney(allocation.interest_paise)}`
+                        : 'After calculation date; excluded from the figures above.'}</p>
+                      {payment.interest_override_paise !== undefined && <span className="loan-muted">Manual split</span>}
+                    </div>
+                  </li>
+                })}</ul>
+              </section>
+              <LoanDocuments key={selected.id} loanId={selected.id} />
             </section>
           )}
-          {!selected && <section className="card loan-detail" aria-label="P2P totals">
-            <LoanBalanceSummary principal={principal} interest={pendingInterest} asOf={asOf} />
-            <p className="loan-muted">These totals include {direction === 'lent' ? 'money you lent' : 'money you borrowed'} only.</p>
+          {overall && <section className="card loan-detail loan-selected-detail" aria-labelledby="loan-totals-title">
+            <div className="section-heading">
+              <div className="loan-detail-title">
+                <button className="secondary loan-back-button" aria-label="Back to all loans" onClick={() => setOverall(false)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
+                </button>
+                <span className="loan-detail-divider" aria-hidden="true">|</span>
+                <h2 id="loan-totals-title">Total</h2>
+              </div>
+            </div>
+            <LoanTotalTile direction={direction} amount={formatLoanMoney(totalOriginalPrincipal)} />
+            <div className="loan-total-summary" role="group" aria-label="Overall loan totals">
+              <div><span>{direction === 'lent' ? 'Interest earned so far' : 'Interest paid so far'}</span>
+                <strong>{formatLoanMoney(totalInterestPaid)}</strong></div>
+              <div><span>Total repaid so far</span><strong>{formatLoanMoney(totalRepaid)}</strong></div>
+            </div>
+            <LoanCashFlow loans={filtered} asOf={asOf} direction={direction} />
           </section>}
-          {selected && <LoanDocuments key={selected.id} loanId={selected.id} />}
-          <LoanCashFlow loans={selected ? [selected] : filtered.filter((loan) => loan.direction === 'lent')} asOf={asOf} />
-          {selected && <LoanStatement key={`${selected.id}:${selected.updated_at}:${asOf}`} loan={selected} asOf={asOf} />}
           <p className="loan-muted">Principal lent is recorded as a P2P investment; repayments are not automatically recorded. Borrowed principal is not an expense. Expenses and investments remain separate from this loan balance.</p>
         </>
       )}
       {editor && (
-        <LoanDialog busy={busy} onCancel={() => setEditor(null)} title={editor.kind === 'terms' ? editor.loan ? 'Edit loan' : 'New loan'
-          : editor.kind === 'remove' ? 'Remove saved record?' : 'Record repayment'}>
+        <LoanDialog busy={busy} onCancel={() => setEditor(null)} className={editor.kind === 'payment' ? 'loan-entry-dialog' : ''}
+          title={editor.kind === 'terms' ? editor.loan ? 'Edit loan' : 'New loan'
+          : editor.kind === 'remove' ? 'Remove saved record?' : editor.kind === 'deleteLoan' ? 'Delete loan' : 'Record repayment'}>
           {editor.kind === 'terms' && <LoanForm loan={editor.loan} initialDirection={direction} onSave={save} onBusy={setBusy} />}
           {editor.kind === 'payment' && <LoanEntryForm loan={editor.loan} kind="payment"
             entry={editor.loan.payments.find((item) => item.id === editor.entryId)} onSave={save} onBusy={setBusy} />}
+          {editor.kind === 'deleteLoan' && <>
+            <label htmlFor="delete-loan">Choose loan</label>
+            <select id="delete-loan" value={editor.loan?.id ?? ''} onChange={(event) => {
+              const loan = loans.find((item) => item.id === event.target.value)
+              setEditor({ kind: 'deleteLoan', loan })
+              setActionError('')
+            }}>
+              <option value="">Select a loan</option>
+              {loans.map((loan) => <option key={loan.id} value={loan.id}>{loan.name} ({loan.direction})</option>)}
+            </select>
+            {editor.loan && <>
+              <p>This permanently removes “{editor.loan.name}”, its documents, repayment and commitment history, and linked lending record. There is no undo or backup.</p>
+              {actionError && <p className="error" role="alert">{actionError}</p>}
+              <button className="delete-button" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting...' : 'Delete permanently'}</button>
+            </>}
+          </>}
           {editor.kind === 'remove' && <>
             <p>This permanently removes {editor.field ? 'this entry' : `the loan "${editor.loan.name}", its documents, and its entire payment and commitment history`}. There is no undo or backup.</p>
             <p>Remaining payments will be recalculated and validated before saving.</p>
             {actionError && <p className="error" role="alert">{actionError}</p>}
             <button className="delete-button" disabled={busy} onClick={() => void remove()}>{busy ? 'Removing...' : 'Remove permanently'}</button>
           </>}
+        </LoanDialog>
+      )}
+      {editLoanOpen && (
+        <LoanDialog title="Edit loan" busy={busy} onCancel={() => setEditLoanOpen(false)} className="record-select-dialog">
+          <label htmlFor="edit-loan">Choose loan</label>
+          <select id="edit-loan" className="record-select-item" value={editLoanId}
+            onChange={(event) => setEditLoanId(event.target.value)}>
+            <option value="">Select a loan</option>
+            {filtered.map((loan) => <option key={loan.id} value={loan.id}>{loan.name}</option>)}
+          </select>
+          <button className="primary full-width" disabled={!editLoanId} onClick={() => {
+            const loan = filtered.find((item) => item.id === editLoanId)
+            if (!loan) return
+            setEditLoanOpen(false)
+            open({ kind: 'terms', loan })
+          }}>Edit selected loan</button>
         </LoanDialog>
       )}
     </section>

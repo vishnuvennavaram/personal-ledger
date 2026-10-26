@@ -46,9 +46,12 @@ export function LoanStatement({ loan, asOf }: { loan: Loan; asOf: string }) {
       setError(`Could not ${action === 'csv' ? 'download' : action} statement. ${errorMessage(reason)}`)
     }
   }
-  return (
-    <section className="card loan-statement-panel" aria-label="Monthly loan statement">
-      <button className="primary" onClick={generate}>{rows ? 'Regenerate monthly statement' : 'Generate monthly statement'}</button>
+  return <>
+      <button className="primary loan-statement-trigger" onClick={generate}>
+        {rows ? 'Regenerate monthly statement' : 'Generate monthly statement'}
+      </button>
+      {(error || notice || rows) && <section className="loan-statement-panel" aria-label="Monthly loan statement">
+      <h2 className="sr-only">Statement details</h2>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {rows && <>
@@ -58,7 +61,7 @@ export function LoanStatement({ loan, asOf }: { loan: Loan; asOf: string }) {
           <button className="text-button" onClick={() => void share('copy')}>Copy table</button>
         </div>
         <div className="loan-statement">
-          <h2>{loan.name} — Monthly statement</h2>
+          <h3>{loan.name} — Monthly statement</h3>
           <p className="loan-muted">{loan.direction === 'lent' ? 'Lent' : 'Borrow'} · Original principal {formatLoanMoney(loan.principal_paise)}
             {' · '}Annual rate {loan.annual_rate_bps / 100}% · Started {statementDate(loan.start_date)} · As of {statementDate(asOf)}</p>
           <div className="loan-table-scroll" role="region" aria-label="Monthly loan statement amounts" tabIndex={0}>
@@ -72,6 +75,6 @@ export function LoanStatement({ loan, asOf }: { loan: Loan; asOf: string }) {
           </div>
         </div>
       </>}
-    </section>
-  )
+      </section>}
+  </>
 }

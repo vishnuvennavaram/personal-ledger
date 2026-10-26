@@ -8,6 +8,10 @@
 - The app is local-first: React + TypeScript + Vite, with IndexedDB persistence
   and PWA support. Do not imply that hosting provides login, cloud sync, or
   multi-user data isolation.
+- Treat the app as mobile-first. For every requested design or UI change,
+  prioritize a clear, usable small-screen experience before adapting it to
+  desktop; consider touch targets, readable hierarchy, and avoiding unnecessary
+  horizontal scrolling.
 - Keep changes surgical. Preserve financial calculations and linked-record
   behavior; add or update focused tests for behavior changes.
 - Before finishing code changes, run the relevant checks; the project commands

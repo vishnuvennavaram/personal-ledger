@@ -34,13 +34,15 @@ export function insuranceDueDate(policy: Pick<InsuranceInput, 'first_due_date'>,
 export function validateInsurance(input: InsuranceInput, today = todayLocal()): InsuranceInput {
   if (!isValidDate(today)) throw new Error('Choose a valid insurance calculation date.')
   const name = input.name.trim()
+  const policyNumber = (input.policy_number ?? '').trim()
   const insurer = input.insurer.trim()
   if (!name || name.length > 100) throw new Error('Enter a policy name of 1 to 100 characters.')
+  if (policyNumber.length > 100) throw new Error('Policy number must be at most 100 characters.')
   if (insurer.length > 100) throw new Error('Insurer must be at most 100 characters.')
   positiveAmount(input.annual_premium_paise)
-  if (!isValidDate(input.first_due_date)) throw new Error('Choose a valid renewal final date: the annual premium payment deadline.')
+  if (!isValidDate(input.first_due_date)) throw new Error('Choose a valid next renewal date: the annual premium payment deadline.')
   if (input.last_due_date !== null && (!isValidDate(input.last_due_date) || input.last_due_date < input.first_due_date)) {
-    throw new Error('Stop renewals after must be on or after the renewal final date.')
+    throw new Error('Final renewal date must be on or after the next renewal date.')
   }
   const ids = new Set<string>()
   const dues = new Set<string>()
@@ -59,7 +61,7 @@ export function validateInsurance(input: InsuranceInput, today = todayLocal()): 
     ids.add(payment.id)
     dues.add(payment.due_date)
   }
-  return { ...input, name, insurer }
+  return { ...input, name, policy_number: policyNumber || undefined, insurer }
 }
 
 export function insuranceRenewals(input: InsuranceInput, from: string, to: string): InsuranceRenewal[] {

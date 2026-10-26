@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { loanDocumentRepository } from '../../lib/db'
@@ -15,16 +15,19 @@ describe('loan documents interface', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const user = userEvent.setup()
     const view = render(<LoanDocuments loanId="loan" />)
+    expect(screen.getByRole('heading', { name: 'Documents', level: 4 })).toBeInTheDocument()
     await screen.findByText('No documents attached.')
-    await user.upload(screen.getByLabelText('Attach document'), file)
+    await user.upload(screen.getByLabelText('Upload document'), file)
     expect(await screen.findByRole('link', { name: 'View agreement.pdf' })).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getByRole('link', { name: 'Download agreement.pdf' })).toHaveAttribute('download', file.name)
     await user.click(screen.getByRole('button', { name: 'Remove document agreement.pdf' }))
     expect(remove).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove document?' }))
+      .getByRole('button', { name: 'Cancel' }))
     expect(remove).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Remove document agreement.pdf' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm remove' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove document?' }))
+      .getByRole('button', { name: 'Confirm remove' }))
     await waitFor(() => expect(screen.queryByText(file.name)).not.toBeInTheDocument())
     view.unmount()
     expect(revoke).toHaveBeenCalledWith('blob:document')
@@ -37,7 +40,7 @@ describe('loan documents interface', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
     await user.click(screen.getByRole('button', { name: 'Retry loading' }))
     await screen.findByText('No documents attached.')
-    await user.upload(screen.getByLabelText('Attach document'), new File(['pdf'], 'a.pdf', { type: 'application/pdf' }))
+    await user.upload(screen.getByLabelText('Upload document'), new File(['pdf'], 'a.pdf', { type: 'application/pdf' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Quota exceeded')
   })
 })

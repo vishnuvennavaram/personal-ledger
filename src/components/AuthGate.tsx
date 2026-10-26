@@ -185,7 +185,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             </button>
             <button className="secondary account-icon-button" aria-label="Refresh ledger" title="Refresh ledger"
               onClick={refreshLedger}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" /></svg>
               <span>Refresh</span>
             </button>
             <button className="secondary account-icon-button" aria-label="Sign out" title="Sign out"

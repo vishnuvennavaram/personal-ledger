@@ -124,19 +124,13 @@ export function TransactionHistory({
                 <strong className={transaction.type}>
                   {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}{formatMoney(transaction.amount_paise)}
                 </strong>
-                <span>{transaction.category}</span>
               </div>
-              <div className="transaction-actions">
-                {transaction.card_payment_id ? <span className="loan-muted">Manage in Credit Cards</span>
-                  : transaction.equity_contribution_id ? <span className="loan-muted">Manage in SIP</span>
-                    : transaction.loan_id ? <span className="loan-muted">Manage in P2P</span>
-                      : transaction.chit_id ? <span className="loan-muted">Manage in Chits</span>
-                      : transaction.insurance_policy_id ? <span className="loan-muted">Manage in Insurance</span>
-                      : transaction.home_loan_id ? <span className="loan-muted">Manage in Loans</span> : <>
+              {!transaction.card_payment_id && !transaction.equity_contribution_id && !transaction.loan_id
+                && !transaction.chit_id && !transaction.insurance_policy_id && !transaction.home_loan_id
+                && <div className="transaction-actions">
                 <button className="text-button" disabled={disabled} aria-label={`Edit ${transaction.description}`} onClick={() => onEdit(transaction)}>Edit</button>
                 <button className="text-button danger" disabled={disabled} aria-label={`Delete ${transaction.description}`} onClick={() => onDelete(transaction)}>Delete</button>
-                </>}
-              </div>
+                </div>}
             </li>
           ))}
         </ul>

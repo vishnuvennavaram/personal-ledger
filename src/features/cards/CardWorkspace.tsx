@@ -23,6 +23,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
   const [removing, setRemoving] = useState<CardPayment | null>(null)
   const [name, setName] = useState('')
   const [cardId, setCardId] = useState('')
+  const [activeCardId, setActiveCardId] = useState('')
   const month = todayLocal().slice(0, 7)
   const [paymentMonth, setPaymentMonth] = useState(month)
   const [visibleMonths, setVisibleMonths] = useState(6)
@@ -52,7 +53,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
   }
   function openPayment(payment?: CardPayment) {
     setOriginal(payment)
-    setCardId(payment?.cardId ?? data.cards[0]?.id ?? '')
+    setCardId(payment?.cardId ?? activeCard?.id ?? data.cards[0]?.id ?? '')
     setPaymentMonth(payment?.month ?? month)
     setAmount(payment ? amountForInput(payment.amount_paise) : '')
     setError('')
@@ -68,6 +69,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
       if (editor === 'card') {
         const card = await cardRepository.addCard(name)
         setData((current) => ({ ...current, cards: [...current.cards, card] }))
+        setActiveCardId(card.id)
         setNotice('Card saved to this browser.')
       } else {
         const date = original?.month === paymentMonth ? original.date : `${paymentMonth}-01`
@@ -113,46 +115,71 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
     finally { setHistoryBusy(false) }
   }
   const firstMonth = cardMonthOffset(month, 1 - visibleMonths)
-  const months = [...new Set(data.payments.filter((payment) => payment.month >= firstMonth && payment.month <= month)
+  const activeCard = data.cards.find((card) => card.id === activeCardId)
+  const cardPayments = activeCard
+    ? data.payments.filter((payment) => payment.cardId === activeCard.id)
+    : data.payments
+  const months = [...new Set(cardPayments.filter((payment) => payment.month >= firstMonth && payment.month <= month)
     .map((payment) => payment.month))].sort().reverse()
-  const average = cardMonthlyAverage(data.payments, month)
+  const average = cardMonthlyAverage(cardPayments, month)
   return <section aria-labelledby="cards-title" className="cards-workspace">
     <div className="welcome page-heading">
       <h1 id="cards-title">Credit Cards</h1>
     </div>
     {notice && <p className="notice" role="status">{notice}</p>}
-      <div className="card-payment-toolbar">
-        <section className="card-average-info" aria-label="Credit card summary">
-          <span>Avg monthly CC exp: {average.months ? <strong>Rs: {groupAmount(String((average.average + 50n) / 100n))}</strong> : 'No data yet'}</span>
-        </section>
-        <div className="card-payment-actions">
-          <button className="secondary card-add-button" disabled={loading || !!loadError} onClick={() => { setName(''); setError(''); setEditor('card') }}>Add card</button>
-          <button className="primary" disabled={loading || !!loadError || !data.cards.length} onClick={() => openPayment()}>Record Payments</button>
-        </div>
+    <div className="card-tabs-toolbar">
+      <div className="card-tabs" role="tablist" aria-label="Credit cards">
+        <button
+          id="card-tab-all"
+          className="card-tab"
+          role="tab"
+          aria-selected={!activeCard}
+          aria-controls="card-payments-panel"
+          onClick={() => setActiveCardId('')}
+        >All</button>
+        {data.cards.map((card) => <button
+          key={card.id}
+          id={`card-tab-${card.id}`}
+          className="card-tab"
+          role="tab"
+          aria-selected={card.id === activeCard?.id}
+          aria-controls="card-payments-panel"
+          onClick={() => setActiveCardId(card.id)}
+        >{card.name}</button>)}
       </div>
+      <button className="secondary card-add-button" disabled={loading || !!loadError}
+        onClick={() => { setName(''); setError(''); setEditor('card') }}>Add card</button>
+    </div>
+    <section className="card-average-info" aria-label="Credit card summary">
+      <span>Avg monthly CC exp: {average.months ? <strong>Rs: {groupAmount(String((average.average + 50n) / 100n))}</strong> : 'No data yet'}</span>
+    </section>
     {loading ? <p role="status">Opening cards...</p> : loadError ? <p className="error" role="alert">
       {loadError} <button className="text-button" onClick={() => void reload(true)}>Retry loading</button>
     </p> : <>
-      <section className="card">
+      <section className="card" id="card-payments-panel" role="tabpanel"
+        aria-labelledby={activeCard ? `card-tab-${activeCard.id}` : 'card-tab-all'} tabIndex={0}>
         <div className="section-heading">
           <h2>Monthly card payments</h2>
-          <button className="secondary" disabled={!data.cards.length} onClick={() => setCorrecting(true)}>Edit payment</button>
+          <div className="card-payment-actions">
+            <button className="primary" disabled={!data.cards.length} onClick={() => openPayment()}>Record payment</button>
+            <button className="secondary" disabled={!data.cards.length} onClick={() => setCorrecting(true)}>Edit payment</button>
+          </div>
         </div>
-        <p className="loan-muted">Full payments only, one per card per statement month. New expenses use the first day of that month.
-          Do not also record the same card purchases separately, or spending will be counted twice.</p>
         <p className="loan-muted">{cardMonthLabel(firstMonth)} to {cardMonthLabel(month)}</p>
         {!data.cards.length && <p>No cards yet. Add a card nickname to get started.</p>}
-        {!months.length ? <p>No payments recorded yet.</p> : <div className="loan-table-scroll" role="region" aria-label="Card payments by month" tabIndex={0}>
+        {!months.length ? <p>No payments recorded yet{activeCard ? ` for ${activeCard.name}` : ''}.</p> : <div className="loan-table-scroll" role="region" aria-label="Card payments by month" tabIndex={0}>
           <table className="loan-table">
-            <thead><tr><th scope="col">Month</th>{data.cards.map((card) => <th scope="col" key={card.id}>{card.name}</th>)}<th scope="col">Total</th></tr></thead>
+            <thead><tr><th scope="col">Month</th>{(activeCard ? [activeCard] : data.cards).map((card) =>
+              <th scope="col" key={card.id}>{card.name}</th>)}{!activeCard && <th scope="col">Total</th>}</tr></thead>
             <tbody>{months.map((period) => {
-              const payments = data.payments.filter((payment) => payment.month === period)
+              const payments = cardPayments.filter((item) => item.month === period)
+              const cards = activeCard ? [activeCard] : data.cards
               return <tr key={period}><th scope="row">{cardMonthLabel(period)}</th>
-                {data.cards.map((card) => {
+                {cards.map((card) => {
                   const payment = payments.find((item) => item.cardId === card.id)
                   return <td key={card.id}>{payment ? formatMoney(payment.amount_paise) : '—'}</td>
                 })}
-                <td><strong>{formatMoney(payments.reduce((sum, payment) => sum + BigInt(payment.amount_paise), 0n))}</strong></td>
+                {!activeCard && <td><strong>{formatMoney(payments.reduce((sum, payment) => sum + BigInt(payment.amount_paise), 0n))}</strong></td>}
               </tr>
             })}</tbody>
           </table>
@@ -163,7 +190,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
         </button>
       </section>
     </>}
-    {correcting && <CardPaymentPicker cards={data.cards} onCancel={() => setCorrecting(false)}
+    {correcting && <CardPaymentPicker cards={data.cards} initialCardId={activeCard?.id ?? data.cards[0]?.id} onCancel={() => setCorrecting(false)}
       onEdit={(payment) => { setCorrecting(false); openPayment(payment) }}
       onDelete={(payment) => { setCorrecting(false); setError(''); setRemoving(payment) }} />}
     {editor && <LoanDialog title={editor === 'card' ? 'Add card' : original ? 'Edit card payment' : 'Record card payment'} busy={busy} onCancel={() => setEditor(null)}>

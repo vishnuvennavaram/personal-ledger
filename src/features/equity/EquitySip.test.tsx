@@ -3,7 +3,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../../App'
-import { DATABASE_NAME, ledgerRepository } from '../../lib/db'
+import { DATABASE_NAME, equitySipRepository, ledgerRepository } from '../../lib/db'
+import { todayLocal } from '../../lib/ledger'
 
 beforeEach(async () => { await deleteDB(DATABASE_NAME) })
 afterEach(async () => { await deleteDB(DATABASE_NAME) })
@@ -80,8 +81,8 @@ describe('Equity SIP interface', () => {
     expect(await screen.findByText('SIP contribution')).toBeInTheDocument()
     const historyRow = screen.getByText('SIP contribution').closest('li')
     expect(historyRow).not.toBeNull()
-    expect(historyRow?.querySelector('.transaction-value > span')).toHaveTextContent('SIP')
-    expect(within(historyRow as HTMLElement).getByText('Manage in SIP')).toBeInTheDocument()
+    expect(historyRow?.querySelector('.transaction-value > span')).toBeNull()
+    expect(within(historyRow as HTMLElement).queryByText(/Manage in/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'SIP' }))
     await screen.findByRole('heading', { name: 'SIP history — past 12 months' })
     await user.click(screen.getByRole('button', { name: /Delete SIP contribution from/ }))
@@ -114,5 +115,32 @@ describe('Equity SIP interface', () => {
     await user.click(await screen.findByRole('button', { name: 'Portfolio estimation' }))
     expect(await screen.findByRole('img', { name: 'Projected portfolio value over the next five years' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Portfolio estimation' })).toBeInTheDocument()
+  })
+
+  it('records a fund skip for this month and allows undoing it', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'SIP' }))
+    await screen.findByText('No detailed SIP history recorded in the past 12 months.')
+    await user.click(screen.getByRole('button', { name: 'Current portfolio' }))
+    await user.click(screen.getByRole('button', { name: 'Add fund' }))
+    await user.type(screen.getByLabelText('Fund name 1'), 'Index fund')
+    await user.type(screen.getByLabelText('Monthly SIP (INR)'), '100')
+    await user.click(screen.getByRole('button', { name: 'Update current portfolio' }))
+    await screen.findByText('Portfolio settings updated.')
+
+    await user.click(screen.getByRole('button', { name: 'Skip this month’s SIP' }))
+    const skipDialog = await screen.findByRole('dialog', { name: /Skip a SIP for/ })
+    await user.click(within(skipDialog).getByRole('button', { name: 'Skip' }))
+    expect(await within(skipDialog).findByRole('status')).toHaveTextContent(/Index fund SIP skipped for/)
+    const month = todayLocal().slice(0, 7)
+    let saved = (await equitySipRepository.list()).portfolio
+    expect(saved?.funds[0].skipped_months).toContain(month)
+    expect(within(skipDialog).getByRole('button', { name: 'Undo skip' })).toBeInTheDocument()
+
+    await user.click(within(skipDialog).getByRole('button', { name: 'Undo skip' }))
+    expect(await within(skipDialog).findByRole('status')).toHaveTextContent(/Index fund SIP restored for/)
+    saved = (await equitySipRepository.list()).portfolio
+    expect(saved?.funds[0].skipped_months).not.toContain(month)
   })
 })

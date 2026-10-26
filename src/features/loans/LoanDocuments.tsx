@@ -75,21 +75,21 @@ export function LoanDocuments({ loanId }: { loanId: string }) {
       setBusy(false)
     }
   }
-  return (
-    <section className="card loan-documents" aria-labelledby="loan-documents-title">
-      <div className="section-heading">
-        <h2 id="loan-documents-title">Documents</h2>
+  return <>
+    <section className="loan-documents" aria-labelledby="loan-documents-title">
+      <div className="loan-documents-heading">
+        <h4 id="loan-documents-title">Documents</h4>
+        <label className="secondary document-upload">Upload document
+          <input type="file" accept={documentTypes.join(',')} disabled={busy || loading}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void attach(file)
+            }} />
+        </label>
       </div>
       <p className="loan-muted">PDFs and images, up to 10 MB each. Saved only in this browser; no cloud backup.
         View opens a new tab; preview support depends on your browser.</p>
-      <label className="document-upload">Attach document
-        <input type="file" accept={documentTypes.join(',')} disabled={busy || loading}
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void attach(file)
-          }} />
-      </label>
       {loading && <p role="status">Loading documents...</p>}
       {busy && <p role="status">Saving document changes...</p>}
       {error && !removing && <p role="alert" className="error">{error}{' '}
@@ -107,11 +107,11 @@ export function LoanDocuments({ loanId }: { loanId: string }) {
           </div>
         </li>
       ))}</ul>
-      {removing && <LoanDialog title="Remove document?" busy={busy} onCancel={() => setRemoving(null)}>
+    </section>
+    {removing && <LoanDialog title="Remove document?" busy={busy} onCancel={() => setRemoving(null)}>
         <p>Permanently remove "{removing.name}"? There is no undo.</p>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="delete-button" disabled={busy} onClick={() => void remove()}>Confirm remove</button>
       </LoanDialog>}
-    </section>
-  )
+  </>
 }

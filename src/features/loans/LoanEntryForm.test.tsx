@@ -6,21 +6,35 @@ import { exampleLoan, payment } from '../../test/loanFixtures'
 import { calculateLoan } from '../../lib/loans'
 
 describe('live repayment allocation', () => {
+  it('keeps the save action outside the scrolling fields and omits the close-amount prompt for payments', () => {
+    render(<LoanEntryForm loan={exampleLoan()} kind="payment" onSave={vi.fn()} onBusy={vi.fn()} />)
+    const saveButton = screen.getByRole('button', { name: 'Save payment' })
+    expect(saveButton.closest('fieldset')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-01-25' } })
+    expect(screen.queryByText(/Amount to close before this payment/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Use closing amount' })).not.toBeInTheDocument()
+  })
+
   it('adjusts total and both portions, persists the override, and returns to automatic', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
     render(<LoanEntryForm loan={exampleLoan()} kind="payment" onSave={onSave} onBusy={vi.fn()} />)
     const user = userEvent.setup()
     fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-01-25' } })
-    fireEvent.change(screen.getByLabelText('Adjust total payment (whole INR)'), { target: { value: '10250' } })
-    expect(screen.getByLabelText('Total payment (whole INR)')).toHaveValue('10,250')
+    fireEvent.change(screen.getByLabelText('Total payment (whole INR)'), { target: { value: '10250' } })
+    expect(screen.queryByText(/Interest is cleared first by default/)).not.toBeInTheDocument()
     await user.click(screen.getByLabelText('Adjust interest / principal split'))
     expect(screen.getByLabelText('Interest portion (whole INR)')).toHaveValue('250')
     await user.clear(screen.getByLabelText('Principal portion (whole INR)'))
     await user.type(screen.getByLabelText('Principal portion (whole INR)'), '10150')
-    expect(screen.getByLabelText('Interest portion (whole INR)')).toHaveValue('100')
+    expect(screen.getByRole('alert')).toHaveTextContent('Interest ₹250 + principal ₹10,150 must equal total payment ₹10,250.')
+    expect(screen.getByRole('button', { name: 'Save payment' })).toBeDisabled()
+    await user.clear(screen.getByLabelText('Interest portion (whole INR)'))
+    await user.type(screen.getByLabelText('Interest portion (whole INR)'), '100')
     const preview = screen.getByRole('region', { name: 'Payment allocation preview' })
     expect(preview).toHaveTextContent('Interest payment\u20b9100')
     expect(preview).toHaveTextContent('Principal payment\u20b910,150')
+    expect(screen.queryByText(/The two portions always add up/)).not.toBeInTheDocument()
+    expect(preview).not.toHaveTextContent('Preview for the selected payment date. Nothing is saved yet.')
     await user.click(screen.getByRole('button', { name: 'Save payment' }))
     const saved = onSave.mock.calls[0][0]
     expect(saved.payments[0].interest_override_paise).toBe(10000)
@@ -37,9 +51,11 @@ describe('live repayment allocation', () => {
     fireEvent.change(screen.getByLabelText('Total payment (whole INR)'), { target: { value: '1000' } })
     await userEvent.click(screen.getByLabelText('Adjust interest / principal split'))
     fireEvent.change(screen.getByLabelText('Interest portion (whole INR)'), { target: { value: '300' } })
+    fireEvent.change(screen.getByLabelText('Principal portion (whole INR)'), { target: { value: '700' } })
     expect(screen.getByRole('alert')).toHaveTextContent('exceeds accrued interest')
     expect(screen.queryByRole('region', { name: 'Payment allocation preview' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Interest portion (whole INR)'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Principal portion (whole INR)'), { target: { value: '1000' } })
     expect(screen.getByRole('region', { name: 'Payment allocation preview' })).toHaveTextContent('Principal payment\u20b91,000')
   })
 

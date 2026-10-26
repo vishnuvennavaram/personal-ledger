@@ -7,7 +7,7 @@ import type { ChitScheduleRow } from './chits'
 import type { InsuranceRenewal } from './insurance'
 import type { InsuranceReminder } from './insurance'
 import type { MonthlyOutlookRow } from './equitySip'
-import { calculateMonthlyOutlook } from './equitySip'
+import { calculateMonthlyOutlook, plannedSIPForMonth } from './equitySip'
 import { cardMonthOffset } from './cards'
 import { isValidDate, todayLocal } from './ledger'
 import { commitmentStatus } from './loans'
@@ -56,8 +56,7 @@ export function defaultOutlookMonth(data: OutlookData, today = todayLocal()): st
     && row.transaction_date.startsWith(month)).reduce((sum, row) => sum + BigInt(row.amount_paise), 0n)
   const actualCards = data.transactions.filter((row) => row.type === 'expense' && row.card_payment_id
     && row.transaction_date.startsWith(month)).reduce((sum, row) => sum + BigInt(row.amount_paise), 0n)
-  const plannedSip = data.portfolio && (!data.portfolio.schedule_end_month || month <= data.portfolio.schedule_end_month)
-    ? data.portfolio.funds.reduce((sum, fund) => sum + BigInt(fund.monthly_amount_paise ?? 0), 0n) : 0n
+  const plannedSip = plannedSIPForMonth(data.portfolio, month)
   const undatedUnpaid = actualSip < plannedSip || actualCards < cardMonthlyAverage(data.cards, month).average
   if (nextInsurance && !knownUnpaid) return nextInsurance.date.slice(0, 7)
   return knownUnpaid || (Number(today.slice(8)) <= 7 && undatedUnpaid) ? month : cardMonthOffset(month, 1)
@@ -102,7 +101,7 @@ export function selectedMonthOutlook(data: OutlookData, month: string, today = t
       regularExpenses: max(actual.regularExpenses, baseline.regularExpenses),
       creditCards: max(actual.creditCards, baseline.creditCards),
       chits: max(actual.chits, forecast.chits),
-      sip: max(actual.sip, forecast.investments - forecast.chits - forecast.p2p),
+      sip: max(actual.sip, plannedSIPForMonth(data.portfolio, month)),
       p2p: actual.p2p + forecast.p2p,
     }
   }

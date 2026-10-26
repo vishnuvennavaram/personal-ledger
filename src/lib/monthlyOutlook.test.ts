@@ -72,6 +72,17 @@ describe('selected month outlook', () => {
       homeLoan: 0n, personalLoan: 0n, creditCards: 0n, chits: 0n,
     })
   })
+  it('does not count a skipped fund as pending this month but keeps future SIP plans', () => {
+    const loaded = data()
+    loaded.transactions = loaded.transactions.filter((transaction) => !transaction.equity_contribution_id)
+    loaded.portfolio!.funds[0].skipped_months = ['2026-10']
+    const current = selectedMonthOutlook(loaded, '2026-10', '2026-10-25')
+    expect(current.sip).toBe(0n)
+    expect(current.unpaid.sip).toBe(0n)
+    const future = selectedMonthOutlook(loaded, '2026-11', '2026-10-25')
+    expect(future.sip).toBe(50000n)
+    expect(future.unpaid.sip).toBe(50000n)
+  })
   it('uses the current historical baseline for future months rather than averaging unrecorded future months', () => {
     const row = selectedMonthOutlook(data(), '2027-03', '2026-10-25')
     expect(row).toMatchObject({ regularExpenses: 10000n, insurance: 0n, investments: 50000n, totalOutflow: 60000n })

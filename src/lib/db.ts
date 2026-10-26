@@ -799,6 +799,52 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
       }
     },
 
+    async setFundSkippedMonth(
+      fundId: string,
+      month: string,
+      skipped: boolean,
+      original: EquityPortfolio,
+    ): Promise<EquityPortfolio> {
+      if (!isValidDate(`${month}-01`) || month > todayLocal().slice(0, 7)) {
+        throw new Error('Choose a valid SIP month on or before this month.')
+      }
+      const db = await connect(databaseName)
+      try {
+        return await withQueuedWrite(db, ['equityPortfolio'], async (tx) => {
+          const store = tx.objectStore('equityPortfolio')
+          const current = await store.get('primary')
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This portfolio changed in another tab. Reload SIP before changing a skipped month.')
+          }
+          const fund = current.funds.find((item) => item.id === fundId)
+          if (!fund || fund.monthly_amount_paise === null) {
+            throw new Error('This fund no longer has a monthly SIP plan. Reload SIP.')
+          }
+          const skippedMonths = new Set(fund.skipped_months ?? [])
+          if (skipped) skippedMonths.add(month)
+          else skippedMonths.delete(month)
+          const nextSkippedMonths = [...skippedMonths].sort()
+          if (nextSkippedMonths.length === (fund.skipped_months ?? []).length
+            && nextSkippedMonths.every((value, index) => value === (fund.skipped_months ?? [])[index])) {
+            return current
+          }
+          const timestamp = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
+          const portfolio: EquityPortfolio = {
+            ...current,
+            funds: current.funds.map((item) => item.id === fundId
+              ? { ...item, skipped_months: nextSkippedMonths }
+              : item),
+            updated_at: timestamp,
+          }
+          validateSavedPortfolio(portfolio)
+          await store.put(portfolio)
+          return portfolio
+        })
+      } finally {
+        db.close()
+      }
+    },
+
     async removeFund(fundId: string, original: EquityPortfolio): Promise<EquityPortfolio> {
       const db = await connect(databaseName)
       try {
@@ -1160,6 +1206,26 @@ export function createInsuranceRepository(databaseName = DATABASE_NAME) {
             Promise.resolve().then(() => tx.objectStore('insurancePolicies').put(saved)),
           ])
           return saved
+        })
+      } finally { db.close() }
+    },
+    async remove(original: InsurancePolicy): Promise<void> {
+      const db = await connect(databaseName)
+      try {
+        await withQueuedWrite(db, ['insurancePolicies', 'transactions'], async (tx) => {
+          const policies = await tx.objectStore('insurancePolicies').getAll()
+          const records = await tx.objectStore('transactions').getAll()
+          policies.forEach(validateSavedInsurance)
+          verifyInsuranceExpenses(policies, records)
+          const current = policies.find((policy) => policy.id === original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This policy changed in another tab. Cancel and reload Insurance before deleting it.')
+          }
+          const linked = records.filter((record) => record.insurance_policy_id === current.id)
+          await Promise.all([
+            Promise.resolve().then(() => tx.objectStore('insurancePolicies').delete(current.id)),
+            ...linked.map((record) => Promise.resolve().then(() => tx.objectStore('transactions').delete(record.id))),
+          ])
         })
       } finally { db.close() }
     },
