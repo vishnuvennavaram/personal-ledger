@@ -6,20 +6,31 @@ const rupees = new Intl.NumberFormat('en-IN', {
 })
 
 export function groupAmount(value: string): string {
-  if (!/^\d+(?:\.\d*)?$/.test(value)) return value
-  const [whole, fraction] = value.split('.')
-  return `${new Intl.NumberFormat('en-IN').format(BigInt(whole))}${fraction === undefined ? '' : `.${fraction}`}`
+  const trimmed = value.trim()
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d*)?$/.test(trimmed)) return value
+  const [whole, fraction = ''] = trimmed.replaceAll(',', '').split('.')
+  const rounded = BigInt(whole) + (fraction[0] && fraction[0] >= '5' ? 1n : 0n)
+  return new Intl.NumberFormat('en-IN').format(rounded)
 }
 
-export function parseAmount(value: string): number {
+export interface AmountOptions {
+  allowZero?: boolean
+  maxRupees?: number
+}
+
+export function parseAmount(value: string, options: AmountOptions = {}): number {
   const trimmed = value.trim()
-  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed) || trimmed.length > 20) {
-    throw new Error('Enter a positive rupee amount with at most two decimal places, without commas.')
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/.test(trimmed) || trimmed.length > 30) {
+    throw new Error('Enter a valid rupee amount. Comma grouping is allowed; decimal values are rounded to the nearest rupee.')
   }
-  const [whole, fraction = ''] = trimmed.split('.')
-  const paise = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
-  if (paise <= 0n || paise > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error(`Amount must be greater than zero and no more than ${formatMoney(Number.MAX_SAFE_INTEGER)}.`)
+  const [whole, fraction = ''] = trimmed.replaceAll(',', '').split('.')
+  const rupees = BigInt(whole) + (fraction[0] && fraction[0] >= '5' ? 1n : 0n)
+  const paise = rupees * 100n
+  if ((!options.allowZero && rupees <= 0n) || paise > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error(`Amount must be ${options.allowZero ? 'zero or greater' : 'greater than zero'} and within the safe storage limit.`)
+  }
+  if (options.maxRupees !== undefined && rupees > BigInt(options.maxRupees)) {
+    throw new Error(`Amount must not exceed ₹${new Intl.NumberFormat('en-IN').format(options.maxRupees)}.`)
   }
   return Number(paise)
 }

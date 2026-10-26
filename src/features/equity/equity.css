@@ -73,6 +73,16 @@
 .outlook-controls input { width: 110px; }
 .outlook-unpaid { display: inline-block; padding: 4px 8px; border: 1px solid #b67a22; border-radius: 7px; background: #fff5df; color: #75470d; font-weight: 700; }
 .outlook-unpaid-remainder { display: block; margin-top: 4px; color: #75470d; font-size: .75rem; }
+.outlook-insurance-reminders { margin: 12px 0 18px; }
+.outlook-insurance-reminders h2 { margin: 0 0 8px; font-size: 1rem; }
+.outlook-insurance-reminders ul { list-style: none; padding: 0; margin: 0; }
+.outlook-insurance-reminders li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid #e5e9e5; font-size: .82rem; }
+.outlook-insurance-reminders li span { color: #637067; font-size: .76rem; }
+@media (max-width: 600px) {
+  .outlook-insurance-reminders li { grid-template-columns: minmax(0, 1fr) auto; }
+  .outlook-insurance-reminders li span { grid-column: 1; grid-row: 2; }
+  .outlook-insurance-reminders li strong:last-child { grid-column: 2; grid-row: 1 / span 2; }
+}
 .loan-table tfoot th, .loan-table tfoot td { border-top: 2px solid #cbd5ce; font-weight: 700; }
 @media (max-width: 600px) {
   .equity-workspace .welcome { align-items: flex-start; }

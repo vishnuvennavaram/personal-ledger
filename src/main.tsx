@@ -18,7 +18,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 const root = createRoot(document.getElementById('root')!)
 try {
   const auth = configuredAuth()
-  root.render(<StrictMode><AuthGate auth={auth}><App /></AuthGate></StrictMode>)
+  root.render(<StrictMode><AuthGate auth={auth}>{(account) => <App auth={auth} account={account} />}</AuthGate></StrictMode>)
 } catch (reason) {
   root.render(
     <main className="auth-screen"><section className="auth-card">

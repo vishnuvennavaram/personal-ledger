@@ -21,6 +21,13 @@ describe('validation and local dates', () => {
     expect(() => validateInput({ ...exampleInput, ...overrides })).toThrow()
   })
 
+  it('allows zero only for a linked credit-card payment', () => {
+    expect(validateInput({
+      ...exampleInput, amount_paise: 0, card_payment_id: 'payment',
+    })).toMatchObject({ amount_paise: 0, card_payment_id: 'payment' })
+    expect(() => validateInput({ ...exampleInput, amount_paise: 0 })).toThrow('linked credit-card payment')
+  })
+
   it.each(['2026-02-29', '2026-13-01', '2026-00-01', '2026-04-31', '2026-1-01', '', '0999-01-01'])(
     'rejects invalid date %s', (date) => expect(isValidDate(date)).toBe(false),
   )

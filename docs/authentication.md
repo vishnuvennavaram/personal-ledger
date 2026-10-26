@@ -2,7 +2,10 @@
 
 This milestone adds Supabase Google authentication, a server-managed invite
 check and a separate local IndexedDB ledger per approved account. Financial
-cloud tables, attachment uploads and cross-device sync are **not implemented**.
+cloud storage and explicit manual sync are implemented locally but not deployed;
+the required migrations 001-008 are applied remotely. Hosted authenticated
+verification remains pending; see [cloud storage and setup](./cloud-storage.md).
+Login alone never activates financial uploads.
 The application is intended for 10-30 invited people, using free plans only.
 Never enable paid upgrades automatically; pause or migrate if free limits or
 terms stop meeting the requirement.
@@ -11,7 +14,8 @@ terms stop meeting the requirement.
 
 The administrator has reported completing the free Supabase project, Google
 OAuth web client, Google provider configuration and redirect settings.
-Successful live sign-in is still to be verified.
+The user confirmed successful live approved-account sign-in and uninvited-account
+denial.
 
 - Google OAuth authorized JavaScript origins:
   `https://personal-ledger-883.pages.dev` and `http://127.0.0.1:5173`.
@@ -56,12 +60,42 @@ denied. Unapproved people may still create a Supabase Auth identity through
 Google; they cannot open the ledger. This is invite-only **application access**,
 not a signup-prevention hook.
 
+## Administrator member management
+
+The optional [administrator migration](../supabase/migrations/202610260002_invite_admin.sql)
+must run **after** the original invitation migration. It assigns the existing,
+confirmed `vennavaram45@gmail.com` account's UUID to a private administrator
+table. That Google account must have signed in and remain an active invited
+member. The transaction fails explicitly if the account does not exist.
+
+After applying this migration and deploying the admin UI, sign in as the
+administrator and select **Manage member access** above the ledger:
+
+- Enter a Google email and select **Approve email**. This creates or reactivates
+  its invitation; it does not email the person or invite them in Google Cloud.
+- The list shows approved/revoked addresses. **Revoke** requires confirmation;
+  **Approve** reactivates a revoked member.
+- Administrator accounts cannot be revoked through this UI or its RPC.
+  Role assignment/removal stays in the trusted SQL Editor; members cannot
+  promote themselves. The UI does not expose financial data for other members.
+- Every list/update RPC independently enforces current verified membership and
+  a server-stored administrator UUID. Ordinary and anonymous users cannot list
+  invitations, edit them or read/write the private administrator table.
+- Revocation does not delete local records or remotely wipe an open session.
+  Access locks on the next membership check. Google Testing-mode users still
+  need manual addition to Google's test-user list.
+
+This is manual email approval only: there is no access-request inbox. If the
+admin migration is missing or a network request fails, the page displays an
+administrator-check error with a retry action; it never assumes admin access.
+The financial ledger's existing membership check remains unchanged.
+
 Membership is rechecked on startup, focus, reconnect and auth-session events.
 Revocation is not an immediate remote wipe or continuous online enforcement:
 an already-open offline ledger can continue operating until a check completes.
 Local storage is not encrypted and the browser-profile owner can inspect it.
-Future financial cloud tables need owner-based RLS plus membership checks;
-the frontend gate alone must never authorize cloud financial operations.
+Financial cloud tables enforce owner-based RLS plus membership checks;
+the frontend gate alone never authorizes cloud financial operations.
 
 ## Frontend configuration
 
@@ -96,8 +130,11 @@ and retry action.
   after a page load. Offline reopening shows the cached shell but cannot open
   financial sections. Local operations in an already-open verified session
   remain available offline. A secure offline-unlock policy is future work.
-- Hosting and login do not synchronize records: phone and desktop still have
-  separate data, even for the same account.
+- Hosting and login alone do not synchronize records. Manual sync is off until
+  each device explicitly reviews both complete ledgers, verifies both backups,
+  chooses a source and confirms setup. Sync tokens are verified online for the
+  displayed UUID and pinned for one run. No focus/reconnect/background upload
+  occurs. Setup and sync APIs independently enforce active membership.
 - Backups are unencrypted and not account-bound. Restore deliberately imports
   into the currently approved account's local ledger; verify the displayed
   account and backup ownership first. Never share another person's backup.

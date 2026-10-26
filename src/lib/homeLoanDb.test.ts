@@ -164,7 +164,7 @@ describe('home-loan storage and automatic expenses', () => {
     expect(await repository.get()).toBeNull()
     expect(await ledger.list()).toEqual([record])
     const current = await openDB(name)
-    expect(current.version).toBe(12)
+    expect(current.version).toBe(14)
     expect(current.objectStoreNames.contains('homeLoans')).toBe(true)
     current.close()
   })

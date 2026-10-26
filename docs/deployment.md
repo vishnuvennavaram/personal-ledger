@@ -11,15 +11,26 @@ Cloudflare Pages is connected and live at
 The user approved committing/pushing the tested authentication changes and
 confirmed the invitation SQL and production public build variables are saved.
 The authentication build is deployed: matching production assets and the Google
-sign-in screen were verified without configuration alerts. Successful Google
-OAuth and the invitation RPC still require a live account test.
+sign-in screen were verified without configuration alerts. Approved Google
+sign-in and uninvited denial are user-confirmed.
 Do not upload ledger exports or secrets. A private repository does not make
 the deployed website or its JavaScript private.
 
-The existing live deployment predates login. The local implementation adds
-invite-only Google login and account-specific local data, not financial cloud
-storage or sync. Different browsers/devices have separate ledgers. Current
-local entries are dummy data and need not be migrated; leave them untouched.
+The live deployment includes login. Admin controls and manual cloud sync are
+local, uncommitted changes; deployment remains deferred. Different devices
+retain separate ledgers unless explicit first-sync setup is completed.
+Current local entries are dummy data; leave them untouched.
+
+Migrations 006-008 have been applied after verifying existing 001-005 schema,
+repairing the previously absent CLI migration history and checking history now
+lists 001-008. Anonymous snapshot/setup/storage probes are denied as expected.
+Authenticated hosted write/Storage end-to-end, concurrent-client and two-device
+recovery checks are still required. The app has not been run against hosted
+financial data. Do not activate sync on real records merely to validate a
+deployment.
+The local database is now v14. Close older tabs before upgrade; old v12/v13
+builds cannot open a v14 database, so a code-only rollback may lock access.
+Never delete local data as an upgrade/rollback workaround.
 
 ## Pages settings
 

@@ -29,10 +29,10 @@ describe('chit investment schedules', () => {
     expect(chitPayoutForecast([], '2026-10-25')).toEqual([])
     expect(chitPayoutForecast([chitInput({ end_month: '2027-01', expected_payout_paise: 10000 })], '2026-12-25')[0].month).toBe('2027-01')
   })
-  it('generates consecutive months and imports exact rupee amounts with explicit failures', () => {
+  it('generates consecutive months and rounds imported amounts to whole rupees', () => {
     expect(chitMonths('2026-12', 2)).toEqual(['2026-12', '2027-01'])
     expect(parseChitRows('2026-12 | 1,00,000.25\n2027-01\t0', 2)).toEqual([
-      { month: '2026-12', amount: '100000.25' }, { month: '2027-01', amount: '0.00' },
+      { month: '2026-12', amount: '100000.00' }, { month: '2027-01', amount: '0.00' },
     ])
     for (const count of [0, 1201, 1.5, NaN]) expect(() => chitMonths('2026-10', count)).toThrow()
     expect(() => chitMonths('9999-12', 2)).toThrow('calendar')

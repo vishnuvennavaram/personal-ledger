@@ -7,6 +7,10 @@ export interface Account {
 }
 
 export interface LedgerAuth {
+  syncToken(ownerId: string): Promise<string>
+  isAdmin(): Promise<boolean>
+  listInvites(): Promise<LedgerInvite[]>
+  setInvite(email: string, active: boolean): Promise<void>
   account(): Promise<Account | null>
   isAllowed(): Promise<boolean>
   signIn(): Promise<void>
@@ -14,8 +18,45 @@ export interface LedgerAuth {
   subscribe(onChange: (userId: string | null) => void): () => void
 }
 
+export interface LedgerInvite {
+  email: string
+  active: boolean
+}
+
 export function createLedgerAuth(client: SupabaseClient): LedgerAuth {
   return {
+    async syncToken(ownerId) {
+      const { data, error } = await client.auth.getSession()
+      if (error) throw error
+      const session = data.session
+      if (!session || session.user.id !== ownerId) throw new Error('The sync session no longer belongs to this account.')
+      const verified = await client.auth.getUser(session.access_token)
+      if (verified.error) throw verified.error
+      if (verified.data.user?.id !== ownerId) throw new Error('Could not verify the sync account.')
+      return session.access_token
+    },
+    async isAdmin() {
+      const { data, error } = await client.rpc('is_ledger_admin')
+      if (error) throw new Error(`Could not check administrator access. ${error.message}`)
+      if (typeof data !== 'boolean') throw new Error('The administrator check returned an invalid response.')
+      return data
+    },
+    async listInvites() {
+      const { data, error } = await client.rpc('list_ledger_invites')
+      if (error) throw new Error(`Could not load invitations. ${error.message}`)
+      if (!Array.isArray(data) || !data.every((entry: unknown): entry is LedgerInvite =>
+        typeof entry === 'object' && entry !== null && 'email' in entry && 'active' in entry
+        && typeof entry.email === 'string' && typeof entry.active === 'boolean')) {
+        throw new Error('The invitation list returned an invalid response.')
+      }
+      return data
+    },
+    async setInvite(email, active) {
+      const { error } = await client.rpc('set_ledger_invite', {
+        invite_email: email.trim().toLowerCase(), invite_active: active,
+      })
+      if (error) throw new Error(`Could not update access. ${error.message}`)
+    },
     async account() {
       const { data: sessionData, error: sessionError } = await client.auth.getSession()
       if (sessionError) throw sessionError

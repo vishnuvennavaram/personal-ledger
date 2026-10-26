@@ -12,13 +12,16 @@ import {
 } from './equitySip'
 
 describe('Equity SIP calculations', () => {
-  it('validates contribution dates and positive amounts', () => {
+  it('validates contribution dates and caps positive amounts at five lakh rupees', () => {
     expect(validateEquityContribution({
       allocations: [{ fundId: 'fund-a', amount_paise: 12550 }], date: '2026-10-01',
     })).toEqual({ allocations: [{ fundId: 'fund-a', amount_paise: 12550 }], date: '2026-10-01' })
     expect(() => validateEquityContribution({
       allocations: [{ fundId: 'fund-a', amount_paise: 0 }], date: '2026-10-01',
     })).toThrow('positive')
+    expect(() => validateEquityContribution({
+      allocations: [{ fundId: 'fund-a', amount_paise: 50000001 }], date: '2026-10-01',
+    })).toThrow('₹5,00,000')
     expect(() => validateEquityContribution({
       allocations: [{ fundId: 'fund-a', amount_paise: 100 }], date: '9999-12-31',
     })).toThrow('on or before today')
@@ -42,6 +45,19 @@ describe('Equity SIP calculations', () => {
       funds: [{ id: 'a', name: 'Index', monthly_amount_paise: 10000 }],
       schedule_end_month: '2027-01',
     })
+  })
+
+  it('allows a zero monthly SIP plan but caps each fund at five lakh rupees', () => {
+    expect(validateEquityPortfolio({
+      current_value_paise: null, valuation_date: null,
+      funds: [{ id: 'a', name: 'Index', monthly_amount_paise: 0 }],
+      schedule_end_month: null,
+    }).funds[0].monthly_amount_paise).toBe(0)
+    expect(() => validateEquityPortfolio({
+      current_value_paise: null, valuation_date: null,
+      funds: [{ id: 'a', name: 'Index', monthly_amount_paise: 50000001 }],
+      schedule_end_month: null,
+    })).toThrow('₹5,00,000')
   })
 
   it('projects the current portfolio value plus scheduled contributions without growth', () => {

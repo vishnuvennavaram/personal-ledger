@@ -9,14 +9,17 @@ import { cardMonthlyAverage } from './cards'
 import type { Loan } from '../types/loan'
 import { commitmentStatus } from './loans'
 
+export const MAX_SIP_AMOUNT_PAISE = 50_000_000
+
 export function validateEquityContribution(input: EquityContributionInput): EquityContributionInput {
   if (!input.allocations.length) throw new Error('Enter an amount for at least one planned SIP fund.')
   const fundIds = new Set<string>()
   let total = 0n
   for (const allocation of input.allocations) {
     if (!allocation.fundId || fundIds.has(allocation.fundId)) throw new Error('Each contribution fund must be unique.')
-    if (!Number.isSafeInteger(allocation.amount_paise) || allocation.amount_paise <= 0) {
-      throw new Error('Each fund contribution must be a positive, safe integer in paise.')
+    if (!Number.isSafeInteger(allocation.amount_paise) || allocation.amount_paise <= 0
+      || allocation.amount_paise > MAX_SIP_AMOUNT_PAISE) {
+      throw new Error('Each fund contribution must be positive and no more than ₹5,00,000.')
     }
     fundIds.add(allocation.fundId)
     total += BigInt(allocation.amount_paise)
@@ -50,8 +53,9 @@ export function validateEquityPortfolio(input: EquityPortfolioInput): EquityPort
       throw new Error('Enter a unique name of 1 to 80 characters for each fund.')
     }
     if (fund.monthly_amount_paise !== null
-      && (!Number.isSafeInteger(fund.monthly_amount_paise) || fund.monthly_amount_paise <= 0)) {
-      throw new Error('Each planned SIP amount must be a positive, safe integer in paise, or left blank.')
+      && (!Number.isSafeInteger(fund.monthly_amount_paise) || fund.monthly_amount_paise < 0
+        || fund.monthly_amount_paise > MAX_SIP_AMOUNT_PAISE)) {
+      throw new Error('Each planned SIP amount must be zero to ₹5,00,000, or left blank.')
     }
     if (!validGrowthRate(fund.annual_growth_percent ?? 0)) {
       throw new Error('Each fund growth assumption must be between -100% and 100%.')

@@ -7,9 +7,6 @@ import { errorMessage } from '../../lib/errors'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatCompactRupees, formatMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
-import { InfoDisclosure } from '../../components/InfoDisclosure'
-import { ReloadButton } from '../../components/ReloadButton'
-import { InsuranceReminders } from './InsuranceReminders'
 import { LoanDialog } from '../loans/LoanForms'
 import '../loans/loans.css'
 import '../equity/equity.css'
@@ -142,23 +139,15 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
   return <section className="equity-workspace insurance-workspace" aria-labelledby="insurance-title">
     <div className="welcome"><div className="page-heading-content">
       <div className="page-heading">
-        <div className="insurance-title-info"><h1 id="insurance-title">Your policies</h1>
-          <InfoDisclosure className="compact-info"><summary>About Insurance</summary>
-            <div className="info-content">
-              <p>Car, health, term, and any other insurance use the same annual-premium workflow. All premium payments are expenses, never investments.</p>
-              <p>Record actual payments yourself; due dates do not create expenses automatically. Renewals are annual estimates, not coverage or bank confirmation.</p>
-              <p>Monthly Outlook includes the full unpaid premium in its renewal month and excludes linked insurance payments from the historical expense average.
-                Do not also record the same premium as a general expense or card payment.</p>
-            </div>
-          </InfoDisclosure>
-        </div>
-        <ReloadButton label="Reload insurance" disabled={loading || busy || editor !== null} onClick={reload} />
+        <div><h1 id="insurance-title">Your policies</h1>
+          <p className="insurance-category-note">Car · Bike · Health · Term · LIC · NPS · Insurance</p></div>
         <button className="primary" disabled={loading || !!loadError || busy || editor !== null}
           onClick={() => open({ kind: 'policy' })}>Add policy</button>
       </div>
     </div></div>
-    <InsuranceReminders revision={policies} />
-    {loading ? <p role="status">Opening insurance...</p> : loadError ? <p className="error" role="alert">{loadError}</p> : <>
+    {loading ? <p role="status">Opening insurance...</p> : loadError ? <p className="error" role="alert">
+      {loadError} <button className="text-button" onClick={reload}>Retry loading</button>
+    </p> : <>
       {policies.length === 0 && <p>No policies yet. Add car, health, term, or any other annual insurance.</p>}
       {policies.map((policy) => {
         const pending = insuranceRenewals(policy, policy.first_due_date, '9999-12-31')

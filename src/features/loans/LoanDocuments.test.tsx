@@ -35,7 +35,7 @@ describe('loan documents interface', () => {
     const user = userEvent.setup()
     render(<LoanDocuments loanId="loan" />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
-    await user.click(screen.getByRole('button', { name: 'Reload documents' }))
+    await user.click(screen.getByRole('button', { name: 'Retry loading' }))
     await screen.findByText('No documents attached.')
     await user.upload(screen.getByLabelText('Attach document'), new File(['pdf'], 'a.pdf', { type: 'application/pdf' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Quota exceeded')

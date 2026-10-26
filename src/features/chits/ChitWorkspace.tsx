@@ -2,13 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Chit, ChitInput } from '../../types/chit'
 import { chitRepository } from '../../lib/db'
-import { chitEndDate, chitMonthlyTotal, chitMonths, chitNetPayout, chitPaymentMonth, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
+import { chitEndDate, chitMonths, chitNetPayout, chitPaymentMonth, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
 import { errorMessage } from '../../lib/errors'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
-import { ReloadButton } from '../../components/ReloadButton'
-import { InfoDisclosure } from '../../components/InfoDisclosure'
 import { LoanDialog } from '../loans/LoanForms'
 import '../loans/loans.css'
 import '../equity/equity.css'
@@ -198,8 +196,6 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
   const [busy, setBusy] = useState(false)
   const [editor, setEditor] = useState<{ kind: 'edit' | 'close'; chit?: Chit } | null>(null)
   const month = chitPaymentMonth()
-  const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'short' })
-    .format(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
   const payoutForecast = chitPayoutForecast(chits)
   const load = useCallback(() => chitRepository.list().then((records) => {
     setChits(records)
@@ -240,31 +236,13 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
   return <section className="equity-workspace chit-workspace" aria-labelledby="chits-title">
     <div className="welcome"><div className="page-heading-content">
       <div className="page-heading">
-        <div className="chit-title-info"><h1 id="chits-title">Chits</h1>
-          <InfoDisclosure className="compact-info">
-            <summary>About Chits</summary>
-            <div className="info-content">
-              <p>Monthly chit investments, a table of individual EMI amounts, and approved payouts after closure charges.</p>
-              <p>For help reading a chit image, attach it in this chat, then confirm the extracted name, months, and installment amounts here.
-                This app does not upload images or call an AI service.</p>
-              <p>The monthly totals combine investment installments across all matching chits. These are not consumed expenses.
-                The payment summary shows this month through the 5th, then the following month from the 6th.
-                This is a display cutoff, not bank confirmation. Investment posting dates remain the first of each month.</p>
-              <p>Payout projections show expected gross payout minus charges in the scheduled completion month.
-                The forecast covers this month and the next two. Income is recorded only after you approve closure.</p>
-              <p>Each chit lists its expected payout before charges. Completed installments include months before this month through the 5th,
-                and this month from the 6th, excluding zero-amount installments. The close icon opens payout approval before closing and removing the chit.</p>
-            </div>
-          </InfoDisclosure>
-        </div>
-        <ReloadButton label="Reload chits" disabled={loading || busy || editor !== null} onClick={reload} />
+        <h1 id="chits-title">Chits</h1>
       </div>
     </div></div>
     {notice && <p className="notice" role="status">{notice}</p>}
-    {loading ? <p role="status">Opening chits...</p> : loadError ? <p className="error" role="alert">{loadError}</p> : <>
-      <section className="chit-summary" aria-label="Monthly chit payments">
-        <p>{monthLabel} - Amount to pay: <strong>{formatCompactRupees(chitMonthlyTotal(chits, month))}</strong></p>
-      </section>
+    {loading ? <p role="status">Opening chits...</p> : loadError ? <p className="error" role="alert">
+      {loadError} <button className="text-button" onClick={reload}>Retry loading</button>
+    </p> : <>
       {payoutForecast.length > 0 && <section className="card equity-panel" aria-label="Upcoming chit payouts">
         <h2>Projected payouts</h2>
         {payoutForecast.map((group) => <div className="chit-payout-month" key={group.month}>

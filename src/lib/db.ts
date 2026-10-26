@@ -1,5 +1,5 @@
 import { openDB } from 'idb'
-import type { DBSchema, IDBPTransaction } from 'idb'
+import type { DBSchema, IDBPDatabase, IDBPTransaction } from 'idb'
 import type { Transaction, TransactionInput } from '../types/transaction'
 import { sortTransactions, validateInput } from './ledger'
 import type { Loan, LoanInput } from '../types/loan'
@@ -7,6 +7,7 @@ import { validateLoan } from './loans'
 import { validateDocument } from './loanDocuments'
 import type { LoanDocument } from './loanDocuments'
 import type { CardPayment, CardPaymentInput, CreditCard } from '../types/card'
+import { validateCardPaymentAmount } from './cards'
 import type { EquityContribution, EquityContributionInput, EquityPortfolio, EquityPortfolioInput } from '../types/equitySip'
 import {
   contributionTotal,
@@ -27,6 +28,8 @@ import { validateInsurance } from './insurance'
 import { getLedgerDatabaseName, isCurrentLedgerDatabaseName } from './storageScope'
 
 interface LedgerDatabase extends DBSchema {
+  syncControl: { key: string; value: SyncControl }
+  syncOutbox: { key: number; value: PendingLedgerWrite }
   insurancePolicies: { key: string; value: InsurancePolicy }
   chits: { key: string; value: Chit }
   homeLoans: { key: HomeLoan['id']; value: HomeLoan }
@@ -75,8 +78,10 @@ export function createId(): string {
 
 async function connect(databaseName: string) {
   const resolvedName = databaseName === DATABASE_NAME ? getLedgerDatabaseName() : databaseName
-  const database = await openDB<LedgerDatabase>(resolvedName, 12, {
+  const database = await openDB<LedgerDatabase>(resolvedName, 14, {
     async upgrade(database, oldVersion, _newVersion, transaction) {
+      if (oldVersion < 14) database.createObjectStore('syncControl')
+      if (oldVersion < 13) database.createObjectStore('syncOutbox', { autoIncrement: true })
       if (oldVersion < 1) {
         const store = database.createObjectStore('transactions', { keyPath: 'id' })
         store.createIndex('transaction_date', 'transaction_date')
@@ -260,7 +265,9 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
       }
       const database = await connect(databaseName)
       try {
-        await database.add('transactions', transaction)
+        await withQueuedWrite(database, ['transactions'], async (tx) => {
+            await tx.objectStore('transactions').add(transaction)
+        })
         return transaction
       } finally {
         database.close()
@@ -272,42 +279,37 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
       if (validated.type === 'investment') throw new Error('Investment transactions are managed from their owning section.')
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction('transactions', 'readwrite')
-        const current = await transaction.store.get(original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await transaction.done
-          throw new Error(conflictMessage)
-        }
-        if (current.card_payment_id) {
-          await transaction.done
-          throw new Error('Edit linked card payments from Credit Cards.')
-        }
-        if (current.home_loan_id) {
-          await transaction.done
-          throw new Error('Edit linked loan expenses from Loans.')
-        }
-        if (current.chit_id) {
-          await transaction.done
-          throw new Error('Edit linked chit investments from Chits.')
-        }
-        if (current.insurance_policy_id) {
-          await transaction.done
-          throw new Error('Edit linked premium payments from Insurance.')
-        }
-        if (current.equity_contribution_id) {
-          await transaction.done
-          throw new Error('Edit linked SIP contributions from SIP.')
-        }
-        if (current.loan_id) {
-          await transaction.done
-          throw new Error('Edit linked P2P investments from P2P.')
-        }
-        const updated: Transaction = {
-          ...current, ...validated,
-          updated_at: new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString(),
-        }
-        await Promise.all([transaction.store.put(updated), transaction.done])
-        return updated
+        return await withQueuedWrite(database, ['transactions'], async (transaction) => {
+          const store = transaction.objectStore('transactions')
+          const current = await store.get(original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error(conflictMessage)
+          }
+          if (current.card_payment_id) {
+            throw new Error('Edit linked card payments from Credit Cards.')
+          }
+          if (current.home_loan_id) {
+            throw new Error('Edit linked loan expenses from Loans.')
+          }
+          if (current.chit_id) {
+            throw new Error('Edit linked chit investments from Chits.')
+          }
+          if (current.insurance_policy_id) {
+            throw new Error('Edit linked premium payments from Insurance.')
+          }
+          if (current.equity_contribution_id) {
+            throw new Error('Edit linked SIP contributions from SIP.')
+          }
+          if (current.loan_id) {
+            throw new Error('Edit linked P2P investments from P2P.')
+          }
+          const updated: Transaction = {
+            ...current, ...validated,
+            updated_at: new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString(),
+          }
+          await store.put(updated)
+          return updated
+        })
       } finally {
         database.close()
       }
@@ -316,37 +318,32 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
     async remove(original: Transaction): Promise<void> {
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction('transactions', 'readwrite')
-        const current = await transaction.store.get(original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await transaction.done
-          throw new Error(conflictMessage)
-        }
-        if (current.card_payment_id) {
-          await transaction.done
-          throw new Error('Delete linked card payments from Credit Cards.')
-        }
-        if (current.home_loan_id) {
-          await transaction.done
-          throw new Error('Delete linked loan expenses from Loans.')
-        }
-        if (current.chit_id) {
-          await transaction.done
-          throw new Error('Delete linked chit investments from Chits.')
-        }
-        if (current.insurance_policy_id) {
-          await transaction.done
-          throw new Error('Delete linked premium payments from Insurance.')
-        }
-        if (current.equity_contribution_id) {
-          await transaction.done
-          throw new Error('Delete linked SIP contributions from SIP.')
-        }
-        if (current.loan_id) {
-          await transaction.done
-          throw new Error('Delete linked P2P investments from P2P.')
-        }
-        await Promise.all([transaction.store.delete(original.id), transaction.done])
+        await withQueuedWrite(database, ['transactions'], async (transaction) => {
+          const store = transaction.objectStore('transactions')
+          const current = await store.get(original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error(conflictMessage)
+          }
+          if (current.card_payment_id) {
+            throw new Error('Delete linked card payments from Credit Cards.')
+          }
+          if (current.home_loan_id) {
+            throw new Error('Delete linked loan expenses from Loans.')
+          }
+          if (current.chit_id) {
+            throw new Error('Delete linked chit investments from Chits.')
+          }
+          if (current.insurance_policy_id) {
+            throw new Error('Delete linked premium payments from Insurance.')
+          }
+          if (current.equity_contribution_id) {
+            throw new Error('Delete linked SIP contributions from SIP.')
+          }
+          if (current.loan_id) {
+            throw new Error('Delete linked P2P investments from P2P.')
+          }
+          await store.delete(original.id)
+        })
       } finally {
         database.close()
       }
@@ -377,38 +374,35 @@ export function createLoanRepository(databaseName = DATABASE_NAME) {
       const validated = validateLoan(input)
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction(['loans', 'transactions'], 'readwrite')
-        const loanStore = transaction.objectStore('loans')
-        const transactionStore = transaction.objectStore('transactions')
-        const current = original ? await loanStore.get(original.id) : undefined
-        if (original && (!current || current.updated_at !== original.updated_at)) {
-          await transaction.done
-          throw new Error('This loan changed in another tab. Cancel and reload loans before trying again.')
-        }
-        const linkedInvestments = current
-          ? (await transactionStore.getAll()).filter((item) => item.loan_id === current.id) : []
-        if (linkedInvestments.length > 1
-          || (current?.direction === 'lent' && (linkedInvestments.length !== 1
-            || linkedInvestments[0].type !== 'investment'
-            || linkedInvestments[0].category !== 'P2P lending'
-            || linkedInvestments[0].amount_paise !== current.principal_paise
-            || linkedInvestments[0].transaction_date !== current.start_date))
-          || (current?.direction === 'borrowed' && linkedInvestments.length)) {
-          await transaction.done
-          throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before changing this loan.')
-        }
-        const linkedInvestment = linkedInvestments[0]
-        const timestamp = new Date().toISOString()
-        const loan: Loan = {
-          ...validated, id: current?.id ?? createId(),
-          created_at: current?.created_at ?? timestamp,
-          updated_at: current ? new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString() : timestamp,
-        }
-        const writes: Promise<unknown>[] = []
-        try {
-          writes.push(current ? loanStore.put(loan) : loanStore.add(loan))
+        return await withQueuedWrite(database, ['loans', 'transactions'], async (transaction) => {
+          const loanStore = transaction.objectStore('loans')
+          const transactionStore = transaction.objectStore('transactions')
+          const current = original ? await loanStore.get(original.id) : undefined
+          if (original && (!current || current.updated_at !== original.updated_at)) {
+            throw new Error('This loan changed in another tab. Cancel and reload loans before trying again.')
+          }
+          const linkedInvestments = current
+            ? (await transactionStore.getAll()).filter((item) => item.loan_id === current.id) : []
+          if (linkedInvestments.length > 1
+            || (current?.direction === 'lent' && (linkedInvestments.length !== 1
+              || linkedInvestments[0].type !== 'investment'
+              || linkedInvestments[0].category !== 'P2P lending'
+              || linkedInvestments[0].amount_paise !== current.principal_paise
+              || linkedInvestments[0].transaction_date !== current.start_date))
+            || (current?.direction === 'borrowed' && linkedInvestments.length)) {
+            throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before changing this loan.')
+          }
+          const linkedInvestment = linkedInvestments[0]
+          const timestamp = new Date().toISOString()
+          const loan: Loan = {
+            ...validated, id: current?.id ?? createId(),
+            created_at: current?.created_at ?? timestamp,
+            updated_at: current ? new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString() : timestamp,
+          }
+          const writes: Promise<unknown>[] = []
+          writes.push(Promise.resolve().then(() => current ? loanStore.put(loan) : loanStore.add(loan)))
           if (validated.direction === 'lent') {
-            writes.push(transactionStore.put({
+            writes.push(Promise.resolve().then(() => transactionStore.put({
               id: linkedInvestment?.id ?? createId(),
               type: 'investment',
               amount_paise: validated.principal_paise,
@@ -418,16 +412,13 @@ export function createLoanRepository(databaseName = DATABASE_NAME) {
               loan_id: loan.id,
               created_at: linkedInvestment?.created_at ?? timestamp,
               updated_at: loan.updated_at,
-            } satisfies Transaction))
+            } satisfies Transaction)))
           } else if (linkedInvestment) {
-            writes.push(transactionStore.delete(linkedInvestment.id))
+            writes.push(Promise.resolve().then(() => transactionStore.delete(linkedInvestment.id)))
           }
-        } catch (reason) {
-          const results = await Promise.allSettled([...writes, transaction.done])
-          throw results.find((result): result is PromiseRejectedResult => result.status === 'rejected')?.reason ?? reason
-        }
-        await Promise.all([...writes, transaction.done])
-        return loan
+          await Promise.all(writes)
+          return loan
+        })
       } finally {
         database.close()
       }
@@ -435,36 +426,30 @@ export function createLoanRepository(databaseName = DATABASE_NAME) {
     async remove(original: Loan) {
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction(['loans', 'loanDocuments', 'transactions'], 'readwrite')
-        const loanStore = transaction.objectStore('loans')
-        const transactionStore = transaction.objectStore('transactions')
-        const current = await loanStore.get(original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await transaction.done
-          throw new Error('This loan changed in another tab. Cancel and reload loans before trying again.')
-        }
-        const linkedInvestments = (await transactionStore.getAll()).filter((item) => item.loan_id === current.id)
-        if (linkedInvestments.length > 1
-          || (current.direction === 'lent' && (linkedInvestments.length !== 1
-            || linkedInvestments[0].type !== 'investment'
-            || linkedInvestments[0].category !== 'P2P lending'
-            || linkedInvestments[0].amount_paise !== current.principal_paise
-            || linkedInvestments[0].transaction_date !== current.start_date))
-          || (current.direction === 'borrowed' && linkedInvestments.length)) {
-          await transaction.done
-          throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before deleting this loan.')
-        }
-        const documents = await transaction.objectStore('loanDocuments').index('loanId').getAllKeys(original.id)
-        const writes: Promise<unknown>[] = []
-        try {
-          writes.push(loanStore.delete(original.id))
-          for (const id of documents) writes.push(transaction.objectStore('loanDocuments').delete(id))
-          for (const item of linkedInvestments) writes.push(transactionStore.delete(item.id))
-        } catch (reason) {
-          const results = await Promise.allSettled([...writes, transaction.done])
-          throw results.find((result): result is PromiseRejectedResult => result.status === 'rejected')?.reason ?? reason
-        }
-        await Promise.all([...writes, transaction.done])
+        await withQueuedWrite(database, ['loans', 'loanDocuments', 'transactions'], async (transaction) => {
+          const loanStore = transaction.objectStore('loans')
+          const transactionStore = transaction.objectStore('transactions')
+          const current = await loanStore.get(original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This loan changed in another tab. Cancel and reload loans before trying again.')
+          }
+          const linkedInvestments = (await transactionStore.getAll()).filter((item) => item.loan_id === current.id)
+          if (linkedInvestments.length > 1
+            || (current.direction === 'lent' && (linkedInvestments.length !== 1
+              || linkedInvestments[0].type !== 'investment'
+              || linkedInvestments[0].category !== 'P2P lending'
+              || linkedInvestments[0].amount_paise !== current.principal_paise
+              || linkedInvestments[0].transaction_date !== current.start_date))
+            || (current.direction === 'borrowed' && linkedInvestments.length)) {
+            throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before deleting this loan.')
+          }
+          const documents = await transaction.objectStore('loanDocuments').index('loanId').getAllKeys(original.id)
+          const writes: Promise<unknown>[] = []
+          writes.push(Promise.resolve().then(() => loanStore.delete(original.id)))
+          for (const id of documents) writes.push(Promise.resolve().then(() => transaction.objectStore('loanDocuments').delete(id)))
+          for (const item of linkedInvestments) writes.push(Promise.resolve().then(() => transactionStore.delete(item.id)))
+          await Promise.all(writes)
+        })
       } finally {
         database.close()
       }
@@ -492,12 +477,12 @@ export function createLoanDocumentRepository(databaseName = DATABASE_NAME) {
       }
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction(['loans', 'loanDocuments'], 'readwrite')
-        if (!await transaction.objectStore('loans').get(loanId)) {
-          await transaction.done
-          throw new Error('This loan no longer exists. Reload loans before attaching a file.')
-        }
-        await Promise.all([transaction.objectStore('loanDocuments').add(record), transaction.done])
+        await withQueuedWrite(database, ['loans', 'loanDocuments'], async (transaction) => {
+          if (!await transaction.objectStore('loans').get(loanId)) {
+            throw new Error('This loan no longer exists. Reload loans before attaching a file.')
+          }
+          await transaction.objectStore('loanDocuments').add(record)
+        })
         return record
       } finally {
         database.close()
@@ -506,13 +491,14 @@ export function createLoanDocumentRepository(databaseName = DATABASE_NAME) {
     async remove(record: LoanDocument) {
       const database = await connect(databaseName)
       try {
-        const transaction = database.transaction('loanDocuments', 'readwrite')
-        const current = await transaction.store.get(record.id)
-        if (!current || current.loanId !== record.loanId) {
-          await transaction.done
-          throw new Error('This document was already removed. Reload documents.')
-        }
-        await Promise.all([transaction.store.delete(record.id), transaction.done])
+        await withQueuedWrite(database, ['loanDocuments'], async (transaction) => {
+          const store = transaction.objectStore('loanDocuments')
+          const current = await store.get(record.id)
+          if (!current || current.loanId !== record.loanId) {
+            throw new Error('This document was already removed. Reload documents.')
+          }
+          await store.delete(record.id)
+        })
       } finally {
         database.close()
       }
@@ -544,69 +530,69 @@ export function createCardRepository(databaseName = DATABASE_NAME) {
       if (!trimmed || trimmed.length > 80) throw new Error('Enter a card name of 1 to 80 characters. Do not enter full card numbers or security codes.')
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction('creditCards', 'readwrite')
-        const cards = await tx.store.getAll()
-        if (cards.some((card) => card.name.toLowerCase() === trimmed.toLowerCase())) {
-          await tx.done
-          throw new Error('A card with that name already exists.')
-        }
-        const card = { id: createId(), name: trimmed }
-        await Promise.all([tx.store.add(card), tx.done])
-        return card
+        return await withQueuedWrite(db, ['creditCards'], async (tx) => {
+          const store = tx.objectStore('creditCards')
+          const cards = await store.getAll()
+          if (cards.some((card) => card.name.toLowerCase() === trimmed.toLowerCase())) {
+            throw new Error('A card with that name already exists.')
+          }
+          const card = { id: createId(), name: trimmed }
+          await store.add(card)
+          return card
+        })
       } finally { db.close() }
     },
     async savePayment(input: CardPaymentInput, original?: CardPayment) {
       if (!isValidDate(`${input.month}-01`) || input.month > todayLocal().slice(0, 7)) throw new Error('Choose a valid month, not in the future.')
       if (!isValidDate(input.date) || input.date > todayLocal()) throw new Error('Choose a valid payment date on or before today.')
-      validateInput({ type: 'expense', amount_paise: input.amount_paise, description: 'Card payment', category: 'Credit Card', transaction_date: input.date })
+      validateCardPaymentAmount(input.amount_paise)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['creditCards', 'cardPayments', 'transactions'], 'readwrite')
-        const card = await tx.objectStore('creditCards').get(input.cardId)
-        const current = original ? await tx.objectStore('cardPayments').get(original.id) : undefined
-        const duplicate = await tx.objectStore('cardPayments').index('cardMonth').get([input.cardId, input.month])
-        const linked = original ? await tx.objectStore('transactions').get(original.id) : undefined
-        let error = ''
-        if (!card) error = 'Card no longer exists. Reload cards.'
-        else if (original && (!current || current.updated_at !== original.updated_at)) error = 'This payment changed in another tab. Cancel and reload cards.'
-        else if (duplicate && duplicate.id !== original?.id) error = 'This card already has a payment for that month. Edit the existing payment.'
-        else if (original && (!linked || linked.card_payment_id !== original.id)) error = 'Linked expense is missing or invalid. Recovery is needed before editing.'
-        if (error || !card) { await tx.done; throw new Error(error) }
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const payment: CardPayment = { ...input, id: original?.id ?? createId(), updated_at: timestamp }
-        const expense: Transaction = {
-          id: payment.id, card_payment_id: payment.id, type: 'expense',
-          amount_paise: input.amount_paise, category: 'Credit Card',
-          description: `${card.name} card payment - ${input.month}`,
-          transaction_date: input.date, created_at: linked?.created_at ?? timestamp, updated_at: timestamp,
-        }
-        await Promise.all([
-          tx.done,
-          Promise.resolve().then(() => tx.objectStore('cardPayments').put(payment)),
-          Promise.resolve().then(() => tx.objectStore('transactions').put(expense)),
-        ])
-        return payment
+        return await withQueuedWrite(db, ['creditCards', 'cardPayments', 'transactions'], async (tx) => {
+          const card = await tx.objectStore('creditCards').get(input.cardId)
+          const current = original ? await tx.objectStore('cardPayments').get(original.id) : undefined
+          const duplicate = await tx.objectStore('cardPayments').index('cardMonth').get([input.cardId, input.month])
+          const linked = original ? await tx.objectStore('transactions').get(original.id) : undefined
+          let error = ''
+          if (!card) error = 'Card no longer exists. Reload cards.'
+          else if (original && (!current || current.updated_at !== original.updated_at)) error = 'This payment changed in another tab. Cancel and reload cards.'
+          else if (duplicate && duplicate.id !== original?.id) error = 'This card already has a payment for that month. Edit the existing payment.'
+          else if (original && (!linked || linked.card_payment_id !== original.id)) error = 'Linked expense is missing or invalid. Recovery is needed before editing.'
+          if (error || !card) throw new Error(error)
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const payment: CardPayment = { ...input, id: original?.id ?? createId(), updated_at: timestamp }
+          const expense: Transaction = {
+            id: payment.id, card_payment_id: payment.id, type: 'expense',
+            amount_paise: input.amount_paise, category: 'Credit Card',
+            description: `${card.name} card payment - ${input.month}`,
+            transaction_date: input.date, created_at: linked?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          validateInput(expense)
+          await Promise.all([
+            Promise.resolve().then(() => tx.objectStore('cardPayments').put(payment)),
+            Promise.resolve().then(() => tx.objectStore('transactions').put(expense)),
+          ])
+          return payment
+        })
       } finally { db.close() }
     },
     async removePayment(original: CardPayment) {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['cardPayments', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('cardPayments').get(original.id)
-        const linked = await tx.objectStore('transactions').get(original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await tx.done
-          throw new Error('This payment changed in another tab. Cancel and reload cards.')
-        }
-        if (!linked || linked.card_payment_id !== current.id) {
-          await tx.done
-          throw new Error('Linked expense is missing or invalid. Recovery is needed before deleting.')
-        }
-        await Promise.all([
-          tx.done,
-          Promise.resolve().then(() => tx.objectStore('cardPayments').delete(current.id)),
-          Promise.resolve().then(() => tx.objectStore('transactions').delete(current.id)),
-        ])
+        await withQueuedWrite(db, ['cardPayments', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('cardPayments').get(original.id)
+          const linked = await tx.objectStore('transactions').get(original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This payment changed in another tab. Cancel and reload cards.')
+          }
+          if (!linked || linked.card_payment_id !== current.id) {
+            throw new Error('Linked expense is missing or invalid. Recovery is needed before deleting.')
+          }
+          await Promise.all([
+            Promise.resolve().then(() => tx.objectStore('cardPayments').delete(current.id)),
+            Promise.resolve().then(() => tx.objectStore('transactions').delete(current.id)),
+          ])
+        })
       } finally { db.close() }
     },
   }
@@ -652,28 +638,29 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
     async list(): Promise<{ portfolio: EquityPortfolio | null; contributions: EquityContribution[] }> {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['equityPortfolio', 'equityContributions', 'transactions'], 'readwrite')
-        const portfolio = await tx.objectStore('equityPortfolio').get('primary')
-        const contributions = normalizeEquityContributions(await tx.objectStore('equityContributions').getAll())
-        const transactionStore = tx.objectStore('transactions')
-        const cutoff = recentContributionDetailCutoff()
-        for (const contribution of contributions) {
-          if (contribution.date >= cutoff || contribution.archived) continue
-          if (contribution.transaction_id) {
-            const linked = await transactionStore.get(contribution.transaction_id)
-            validateLinkedInvestment(contribution, linked)
-          } else {
-            throw new Error('A SIP investment-history entry is missing. Recovery is needed before archiving this contribution.')
+        const portfolio = await withQueuedWrite(db, ['equityPortfolio', 'equityContributions', 'transactions'], async (tx) => {
+          const portfolio = await tx.objectStore('equityPortfolio').get('primary')
+          const contributions = normalizeEquityContributions(await tx.objectStore('equityContributions').getAll())
+          const transactionStore = tx.objectStore('transactions')
+          const cutoff = recentContributionDetailCutoff()
+          for (const contribution of contributions) {
+            if (contribution.date >= cutoff || contribution.archived) continue
+            if (contribution.transaction_id) {
+              const linked = await transactionStore.get(contribution.transaction_id)
+              validateLinkedInvestment(contribution, linked)
+            } else {
+              throw new Error('A SIP investment-history entry is missing. Recovery is needed before archiving this contribution.')
+            }
+            await tx.objectStore('equityContributions').put({
+              ...contribution,
+              allocations: [],
+              archived: true,
+              unallocated_amount_paise: contribution.amount_paise,
+              updated_at: new Date().toISOString(),
+            })
           }
-          await tx.objectStore('equityContributions').put({
-            ...contribution,
-            allocations: [],
-            archived: true,
-            unallocated_amount_paise: contribution.amount_paise,
-            updated_at: new Date().toISOString(),
-          })
-        }
-        await tx.done
+          return portfolio
+        })
         const transactions = await db.getAll('transactions')
         const normalizedContributions = normalizeEquityContributions(
           await db.getAll('equityContributions'),
@@ -705,64 +692,61 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
       const validated = validateEquityContribution(input)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['equityContributions', 'equityPortfolio', 'transactions'], 'readwrite')
-        const contributionStore = tx.objectStore('equityContributions')
-        const transactionStore = tx.objectStore('transactions')
-        const current = original ? await contributionStore.get(original.id) : undefined
-        const portfolio = await tx.objectStore('equityPortfolio').get('primary')
-        const normalizedPortfolio = normalizeEquityPortfolio(portfolio ?? null, original ? [original] : [])
-        const activeFundIds = new Set(normalizedPortfolio?.funds
-          .filter((fund) => fund.monthly_amount_paise !== null).map((fund) => fund.id) ?? [])
-        const configuredFundIds = new Set(normalizedPortfolio?.funds.map((fund) => fund.id) ?? [])
-        if (original && (!current || current.updated_at !== original.updated_at)) {
-          await tx.done
-          throw new Error('This contribution changed in another tab. Cancel and reload SIP.')
-        }
-        if (current?.archived) {
-          await tx.done
-          throw new Error('Only SIP details from the past 12 months can be edited.')
-        }
-        const eligibleFundIds = original ? configuredFundIds : activeFundIds
-        if (!validated.allocations.every((allocation) => eligibleFundIds.has(allocation.fundId))) {
-          await tx.done
-          throw new Error('Contributions can only be recorded for funds with a planned monthly SIP. Update portfolio settings and reload.')
-        }
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const createdAt = current?.created_at ?? timestamp
-        const hiddenAmount = current?.unallocated_amount_paise ?? 0
-        const totalAmount = hiddenAmount + contributionTotal(validated.allocations)
-        if (!Number.isSafeInteger(totalAmount)) {
-          await tx.done
-          throw new Error('Combined contribution exceeds the safe storage limit.')
-        }
-        const archived = validated.date < recentContributionDetailCutoff()
-        const allocations = archived ? [] : validated.allocations
-        const contribution: EquityContribution = {
-          ...validated, allocations,
-          transaction_id: current?.transaction_id ?? createId(),
-          id: current?.id ?? createId(),
-          amount_paise: totalAmount,
-          archived,
-          unallocated_amount_paise: archived ? totalAmount : hiddenAmount || undefined,
-          created_at: createdAt, updated_at: timestamp,
-        }
-        const currentTransaction = current?.transaction_id
-          ? await transactionStore.get(current.transaction_id) : undefined
-        if (current?.transaction_id) validateLinkedInvestment(current, currentTransaction)
-        const linkedTransaction: Transaction = {
-          id: contribution.transaction_id!,
-          type: 'investment',
-          amount_paise: totalAmount,
-          description: 'SIP contribution',
-          category: 'SIP',
-          transaction_date: validated.date,
-          equity_contribution_id: contribution.id,
-          created_at: currentTransaction?.created_at ?? timestamp,
-          updated_at: timestamp,
-        }
-        await transactionStore.put(linkedTransaction)
-        await Promise.all([contributionStore.put(contribution), tx.done])
-        return contribution
+        return await withQueuedWrite(db, ['equityContributions', 'equityPortfolio', 'transactions'], async (tx) => {
+          const contributionStore = tx.objectStore('equityContributions')
+          const transactionStore = tx.objectStore('transactions')
+          const current = original ? await contributionStore.get(original.id) : undefined
+          const portfolio = await tx.objectStore('equityPortfolio').get('primary')
+          const normalizedPortfolio = normalizeEquityPortfolio(portfolio ?? null, original ? [original] : [])
+          const activeFundIds = new Set(normalizedPortfolio?.funds
+            .filter((fund) => fund.monthly_amount_paise !== null).map((fund) => fund.id) ?? [])
+          const configuredFundIds = new Set(normalizedPortfolio?.funds.map((fund) => fund.id) ?? [])
+          if (original && (!current || current.updated_at !== original.updated_at)) {
+            throw new Error('This contribution changed in another tab. Cancel and reload SIP.')
+          }
+          if (current?.archived) {
+            throw new Error('Only SIP details from the past 12 months can be edited.')
+          }
+          const eligibleFundIds = original ? configuredFundIds : activeFundIds
+          if (!validated.allocations.every((allocation) => eligibleFundIds.has(allocation.fundId))) {
+            throw new Error('Contributions can only be recorded for funds with a planned monthly SIP. Update portfolio settings and reload.')
+          }
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const createdAt = current?.created_at ?? timestamp
+          const hiddenAmount = current?.unallocated_amount_paise ?? 0
+          const totalAmount = hiddenAmount + contributionTotal(validated.allocations)
+          if (!Number.isSafeInteger(totalAmount)) {
+            throw new Error('Combined contribution exceeds the safe storage limit.')
+          }
+          const archived = validated.date < recentContributionDetailCutoff()
+          const allocations = archived ? [] : validated.allocations
+          const contribution: EquityContribution = {
+            ...validated, allocations,
+            transaction_id: current?.transaction_id ?? createId(),
+            id: current?.id ?? createId(),
+            amount_paise: totalAmount,
+            archived,
+            unallocated_amount_paise: archived ? totalAmount : hiddenAmount || undefined,
+            created_at: createdAt, updated_at: timestamp,
+          }
+          const currentTransaction = current?.transaction_id
+            ? await transactionStore.get(current.transaction_id) : undefined
+          if (current?.transaction_id) validateLinkedInvestment(current, currentTransaction)
+          const linkedTransaction: Transaction = {
+            id: contribution.transaction_id!,
+            type: 'investment',
+            amount_paise: totalAmount,
+            description: 'SIP contribution',
+            category: 'SIP',
+            transaction_date: validated.date,
+            equity_contribution_id: contribution.id,
+            created_at: currentTransaction?.created_at ?? timestamp,
+            updated_at: timestamp,
+          }
+          await transactionStore.put(linkedTransaction)
+          await contributionStore.put(contribution)
+          return contribution
+        })
       } finally {
         db.close()
       }
@@ -771,20 +755,19 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
     async removeContribution(original: EquityContribution): Promise<void> {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['equityContributions', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('equityContributions').get(original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await tx.done
-          throw new Error('This contribution changed in another tab. Cancel and reload SIP.')
-        }
-        const transactionStore = tx.objectStore('transactions')
-        const linked = current.transaction_id ? await transactionStore.get(current.transaction_id) : undefined
-        if (current.transaction_id) validateLinkedInvestment(current, linked)
-        await Promise.all([
-          tx.objectStore('equityContributions').delete(current.id),
-          ...(current.transaction_id ? [transactionStore.delete(current.transaction_id)] : []),
-          tx.done,
-        ])
+        await withQueuedWrite(db, ['equityContributions', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('equityContributions').get(original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This contribution changed in another tab. Cancel and reload SIP.')
+          }
+          const transactionStore = tx.objectStore('transactions')
+          const linked = current.transaction_id ? await transactionStore.get(current.transaction_id) : undefined
+          if (current.transaction_id) validateLinkedInvestment(current, linked)
+          await Promise.all([
+            tx.objectStore('equityContributions').delete(current.id),
+            ...(current.transaction_id ? [transactionStore.delete(current.transaction_id)] : []),
+          ])
+        })
       } finally {
         db.close()
       }
@@ -794,23 +777,23 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
       const validated = validateEquityPortfolio(input)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction('equityPortfolio', 'readwrite')
-        const current = await tx.store.get('primary')
-        if (original && (!current || current.updated_at !== original.updated_at)) {
-          await tx.done
-          throw new Error('This portfolio changed in another tab. Cancel and reload SIP.')
-        }
-        if (!original && current) {
-          await tx.done
-          throw new Error('The portfolio was saved in another tab. Reload SIP before saving again.')
-        }
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const portfolio: EquityPortfolio = {
-          ...validated, id: 'primary',
-          created_at: current?.created_at ?? timestamp, updated_at: timestamp,
-        }
-        await Promise.all([tx.store.put(portfolio), tx.done])
-        return portfolio
+        return await withQueuedWrite(db, ['equityPortfolio'], async (tx) => {
+          const store = tx.objectStore('equityPortfolio')
+          const current = await store.get('primary')
+          if (original && (!current || current.updated_at !== original.updated_at)) {
+            throw new Error('This portfolio changed in another tab. Cancel and reload SIP.')
+          }
+          if (!original && current) {
+            throw new Error('The portfolio was saved in another tab. Reload SIP before saving again.')
+          }
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const portfolio: EquityPortfolio = {
+            ...validated, id: 'primary',
+            created_at: current?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          await store.put(portfolio)
+          return portfolio
+        })
       } finally {
         db.close()
       }
@@ -819,39 +802,37 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
     async removeFund(fundId: string, original: EquityPortfolio): Promise<EquityPortfolio> {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['equityPortfolio', 'equityContributions', 'transactions'], 'readwrite')
-        const store = tx.objectStore('equityPortfolio')
-        const current = await store.get('primary')
-        if (!current || current.updated_at !== original.updated_at) {
-          await tx.done
-          throw new Error('This portfolio changed in another tab. Reload SIP before removing a fund.')
-        }
-        if (!original.funds.some((fund) => fund.id === fundId)) {
-          await tx.done
-          throw new Error('This fund no longer exists. Reload SIP.')
-        }
-        const timestamp = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
-        const portfolio: EquityPortfolio = {
-          ...normalizeEquityPortfolio(current, [])!,
-          funds: original.funds.filter((fund) => fund.id !== fundId),
-          schedule_end_month: original.funds.filter((fund) => fund.id !== fundId)
-            .some((fund) => fund.monthly_amount_paise !== null) ? original.schedule_end_month : null,
-          updated_at: timestamp,
-        }
-        const contributions = normalizeEquityContributions(await tx.objectStore('equityContributions').getAll())
-        const affected = contributions.filter((item) => item.allocations.some((allocation) => allocation.fundId === fundId))
-        const updates = affected.map((item) => {
-          const allocations = item.allocations.filter((allocation) => allocation.fundId !== fundId)
-          const removedAmount = item.allocations
-            .filter((allocation) => allocation.fundId === fundId)
-            .reduce((total, allocation) => total + allocation.amount_paise, 0)
-          return {
-            ...item,
-            allocations,
-            archived: item.archived || allocations.length === 0,
-            unallocated_amount_paise: (item.unallocated_amount_paise ?? 0) + removedAmount,
+        return await withQueuedWrite(db, ['equityPortfolio', 'equityContributions', 'transactions'], async (tx) => {
+          const store = tx.objectStore('equityPortfolio')
+          const current = await store.get('primary')
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This portfolio changed in another tab. Reload SIP before removing a fund.')
+          }
+          if (!original.funds.some((fund) => fund.id === fundId)) {
+            throw new Error('This fund no longer exists. Reload SIP.')
+          }
+          const timestamp = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
+          const portfolio: EquityPortfolio = {
+            ...normalizeEquityPortfolio(current, [])!,
+            funds: original.funds.filter((fund) => fund.id !== fundId),
+            schedule_end_month: original.funds.filter((fund) => fund.id !== fundId)
+              .some((fund) => fund.monthly_amount_paise !== null) ? original.schedule_end_month : null,
             updated_at: timestamp,
           }
+          const contributions = normalizeEquityContributions(await tx.objectStore('equityContributions').getAll())
+          const affected = contributions.filter((item) => item.allocations.some((allocation) => allocation.fundId === fundId))
+          const updates = affected.map((item) => {
+            const allocations = item.allocations.filter((allocation) => allocation.fundId !== fundId)
+            const removedAmount = item.allocations
+              .filter((allocation) => allocation.fundId === fundId)
+              .reduce((total, allocation) => total + allocation.amount_paise, 0)
+            return {
+              ...item,
+              allocations,
+              archived: item.archived || allocations.length === 0,
+              unallocated_amount_paise: (item.unallocated_amount_paise ?? 0) + removedAmount,
+              updated_at: timestamp,
+            }
         })
         const transactionStore = tx.objectStore('transactions')
         for (const item of affected) {
@@ -862,9 +843,9 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
         await Promise.all([
           store.put(portfolio),
           ...updates.map((item) => tx.objectStore('equityContributions').put(item)),
-          tx.done,
         ])
         return portfolio
+        })
       } finally {
         db.close()
       }
@@ -874,7 +855,7 @@ export function createEquitySipRepository(databaseName = DATABASE_NAME) {
 
 export const equitySipRepository = createEquitySipRepository()
 
-type HomeLoanTransaction = IDBPTransaction<LedgerDatabase, ['homeLoans', 'transactions'], 'readwrite'>
+type HomeLoanTransaction = QueuedTransaction
 
 function homeLoanExpenses(loan: HomeLoan, through: string) {
   return calculateHomeLoan(loan, through).rows.filter((row) => row.date <= through).map((row) => ({
@@ -896,14 +877,12 @@ async function reconcileHomeLoan(tx: HomeLoanTransaction, current: HomeLoan | un
     record.id === entry.id && record.home_loan_id === id && record.type === 'expense'
       && record.amount_paise === entry.amount_paise && record.category === entry.category
       && record.transaction_date === entry.transaction_date && record.description === entry.description))) {
-    await tx.done
     throw new Error('Linked home-loan expenses are missing or invalid. Recovery is needed before changing this loan.')
   }
   const entries = next ? homeLoanExpenses(next, next.expenses_through) : []
   const nextIds = new Set(entries.map((entry) => entry.id))
   const timestamp = next?.updated_at ?? new Date().toISOString()
   await Promise.all([
-    tx.done,
     ...linked.filter((entry) => !nextIds.has(entry.id)).map((entry) =>
       Promise.resolve().then(() => store.delete(entry.id))),
     ...entries.map((entry) => Promise.resolve().then(() => {
@@ -935,16 +914,17 @@ export function createHomeLoanRepository(databaseName = DATABASE_NAME, id: HomeL
     async get(today = todayLocal()): Promise<HomeLoan | null> {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['homeLoans', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('homeLoans').get(id)
-        if (current) validateSavedHomeLoan(current, today)
-        const next = current ? {
-          ...current, expenses_through: today,
-          updated_at: today === current.expenses_through ? current.updated_at
-            : new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString(),
-        } : null
-        await reconcileHomeLoan(tx, current, next, id)
-        return next
+        return await withQueuedWrite(db, ['homeLoans', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('homeLoans').get(id)
+          if (current) validateSavedHomeLoan(current, today)
+          const next = current ? {
+            ...current, expenses_through: today,
+            updated_at: today === current.expenses_through ? current.updated_at
+              : new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString(),
+          } : null
+          await reconcileHomeLoan(tx, current, next, id)
+          return next
+        })
       } finally { db.close() }
     },
     async save(input: HomeLoanInput, original?: HomeLoan, today = todayLocal()): Promise<HomeLoan> {
@@ -952,33 +932,33 @@ export function createHomeLoanRepository(databaseName = DATABASE_NAME, id: HomeL
       calculateHomeLoan(validated, today)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['homeLoans', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('homeLoans').get(id)
-        if (current ? !original || original.id !== id || original.updated_at !== current.updated_at : !!original) {
-          await tx.done
-          throw new Error('This loan changed in another tab. Cancel and reload Loans.')
-        }
-        if (current) validateSavedHomeLoan(current, today)
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const saved: HomeLoan = {
-          ...validated, id, expenses_through: today,
-          created_at: current?.created_at ?? timestamp, updated_at: timestamp,
-        }
-        await reconcileHomeLoan(tx, current, saved, id)
-        return saved
+        return await withQueuedWrite(db, ['homeLoans', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('homeLoans').get(id)
+          if (current ? !original || original.id !== id || original.updated_at !== current.updated_at : !!original) {
+            throw new Error('This loan changed in another tab. Cancel and reload Loans.')
+          }
+          if (current) validateSavedHomeLoan(current, today)
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const saved: HomeLoan = {
+            ...validated, id, expenses_through: today,
+            created_at: current?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          await reconcileHomeLoan(tx, current, saved, id)
+          return saved
+        })
       } finally { db.close() }
     },
     async remove(original: HomeLoan): Promise<void> {
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['homeLoans', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('homeLoans').get(id)
-        if (!current || original.id !== id || current.updated_at !== original.updated_at) {
-          await tx.done
-          throw new Error('This loan changed in another tab. Cancel and reload Loans.')
-        }
-        validateSavedHomeLoan(current, todayLocal())
-        await reconcileHomeLoan(tx, current, null, id)
+        await withQueuedWrite(db, ['homeLoans', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('homeLoans').get(id)
+          if (!current || original.id !== id || current.updated_at !== original.updated_at) {
+            throw new Error('This loan changed in another tab. Cancel and reload Loans.')
+          }
+          validateSavedHomeLoan(current, todayLocal())
+          await reconcileHomeLoan(tx, current, null, id)
+        })
       } finally { db.close() }
     },
   }
@@ -987,7 +967,7 @@ export function createHomeLoanRepository(databaseName = DATABASE_NAME, id: HomeL
 export const homeLoanRepository = createHomeLoanRepository()
 export const personalLoanRepository = createHomeLoanRepository(DATABASE_NAME, 'personal')
 
-type ChitTransaction = IDBPTransaction<LedgerDatabase, ['chits', 'transactions'], 'readwrite'>
+type ChitTransaction = QueuedTransaction
 
 function chitInvestments(chit: Chit) {
   return chitSchedule(chit).filter((entry) => entry.month <= chit.posted_through && entry.amount_paise > 0)
@@ -1014,14 +994,12 @@ async function reconcileChits(tx: ChitTransaction, current: Chit[], next: Chit[]
     record.id === entry.id && record.chit_id === entry.chit_id && record.type === entry.type
       && record.category === entry.category && record.description === entry.description
       && record.transaction_date === entry.transaction_date && record.amount_paise === entry.amount_paise))) {
-    await tx.done
     throw new Error('Linked chit investments are missing or invalid. Recovery is needed before changing chits.')
   }
   const desired = next.flatMap(chitInvestments)
   const desiredIds = new Set(desired.map((entry) => entry.id))
   const timestamp = new Date().toISOString()
   await Promise.all([
-    tx.done,
     ...linked.filter((entry) => !desiredIds.has(entry.id)).map((entry) =>
       Promise.resolve().then(() => store.delete(entry.id))),
     ...desired.map((entry) => Promise.resolve().then(() => {
@@ -1043,37 +1021,38 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
       if (!isValidDate(today)) throw new Error('Choose a valid chit posting date.')
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['chits', 'transactions'], 'readwrite')
-        const current = await tx.objectStore('chits').getAll()
-        for (const chit of current) validateSavedChit(chit, today)
-        const month = today.slice(0, 7)
-        const next = current.map((chit) => chit.posted_through === month ? chit : {
-          ...chit, posted_through: month,
-          updated_at: new Date(Math.max(Date.now(), Date.parse(chit.updated_at) + 1)).toISOString(),
+        return await withQueuedWrite(db, ['chits', 'transactions'], async (tx) => {
+          const current = await tx.objectStore('chits').getAll()
+          for (const chit of current) validateSavedChit(chit, today)
+          const month = today.slice(0, 7)
+          const next = current.map((chit) => chit.posted_through === month ? chit : {
+            ...chit, posted_through: month,
+            updated_at: new Date(Math.max(Date.now(), Date.parse(chit.updated_at) + 1)).toISOString(),
         })
         await reconcileChits(tx, current, next)
         return next.sort((a, b) => a.start_month.localeCompare(b.start_month) || a.name.localeCompare(b.name))
+        })
       } finally { db.close() }
     },
     async save(input: ChitInput, original?: Chit): Promise<Chit> {
       const validated = validateChit(input)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['chits', 'transactions'], 'readwrite')
-        const all = await tx.objectStore('chits').getAll()
-        for (const chit of all) validateSavedChit(chit, todayLocal())
-        const current = original ? all.find((chit) => chit.id === original.id) : undefined
-        if (original && (!current || current.updated_at !== original.updated_at)) {
-          await tx.done
-          throw new Error('This chit changed in another tab. Cancel and reload Chits.')
-        }
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const saved: Chit = {
-          ...validated, id: current?.id ?? createId(), posted_through: todayLocal().slice(0, 7),
-          created_at: current?.created_at ?? timestamp, updated_at: timestamp,
-        }
-        await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
-        return saved
+        return await withQueuedWrite(db, ['chits', 'transactions'], async (tx) => {
+          const all = await tx.objectStore('chits').getAll()
+          for (const chit of all) validateSavedChit(chit, todayLocal())
+          const current = original ? all.find((chit) => chit.id === original.id) : undefined
+          if (original && (!current || current.updated_at !== original.updated_at)) {
+            throw new Error('This chit changed in another tab. Cancel and reload Chits.')
+          }
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const saved: Chit = {
+            ...validated, id: current?.id ?? createId(), posted_through: todayLocal().slice(0, 7),
+            created_at: current?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
+          return saved
+        })
       } finally { db.close() }
     },
     async close(original: Chit, totalPayout: number, date: string, charges = 0, earlyApproved = false): Promise<Transaction> {
@@ -1081,24 +1060,24 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
       const netPayout = chitNetPayout(totalPayout, charges)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['chits', 'transactions'], 'readwrite')
-        const all = await tx.objectStore('chits').getAll()
-        for (const chit of all) validateSavedChit(chit, todayLocal())
-        const current = all.find((chit) => chit.id === original.id)
-        if (!current || current.updated_at !== original.updated_at) {
-          await tx.done
-          throw new Error('This chit changed in another tab. Cancel and reload Chits.')
-        }
-        validateChitClosure(current, date, totalPayout, todayLocal(), earlyApproved)
-        const timestamp = new Date().toISOString()
-        const income: Transaction = {
-          id: `chit-payout:${current.id}`, type: 'income', category: 'Chit payout',
-          description: `${current.name} final payout${charges ? ` (gross ${formatMoney(totalPayout)}, charges ${formatMoney(charges)})` : ''}`,
-          amount_paise: netPayout, transaction_date: date,
-          created_at: timestamp, updated_at: timestamp,
-        }
-        await reconcileChits(tx, all, all.filter((chit) => chit.id !== current.id), income)
-        return income
+        return await withQueuedWrite(db, ['chits', 'transactions'], async (tx) => {
+          const all = await tx.objectStore('chits').getAll()
+          for (const chit of all) validateSavedChit(chit, todayLocal())
+          const current = all.find((chit) => chit.id === original.id)
+          if (!current || current.updated_at !== original.updated_at) {
+            throw new Error('This chit changed in another tab. Cancel and reload Chits.')
+          }
+          validateChitClosure(current, date, totalPayout, todayLocal(), earlyApproved)
+          const timestamp = new Date().toISOString()
+          const income: Transaction = {
+            id: `chit-payout:${current.id}`, type: 'income', category: 'Chit payout',
+            description: `${current.name} final payout${charges ? ` (gross ${formatMoney(totalPayout)}, charges ${formatMoney(charges)})` : ''}`,
+            amount_paise: netPayout, transaction_date: date,
+            created_at: timestamp, updated_at: timestamp,
+          }
+          await reconcileChits(tx, all, all.filter((chit) => chit.id !== current.id), income)
+          return income
+        })
       } finally { db.close() }
     },
   }
@@ -1152,37 +1131,36 @@ export function createInsuranceRepository(databaseName = DATABASE_NAME) {
       const validated = validateInsurance(input)
       const db = await connect(databaseName)
       try {
-        const tx = db.transaction(['insurancePolicies', 'transactions'], 'readwrite')
-        const policies = await tx.objectStore('insurancePolicies').getAll()
-        const records = await tx.objectStore('transactions').getAll()
-        policies.forEach(validateSavedInsurance)
-        verifyInsuranceExpenses(policies, records)
-        const current = original ? policies.find((policy) => policy.id === original.id) : undefined
-        if (original && (!current || current.updated_at !== original.updated_at)) {
-          await tx.done
-          throw new Error('This policy changed in another tab. Cancel and reload Insurance.')
-        }
-        const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
-        const saved: InsurancePolicy = {
-          ...validated, id: current?.id ?? createId(), created_at: current?.created_at ?? timestamp, updated_at: timestamp,
-        }
-        const store = tx.objectStore('transactions')
-        const linked = records.filter((record) => record.insurance_policy_id === saved.id)
-        const desired = insuranceExpenses(saved)
-        const desiredIds = new Set(desired.map((entry) => entry.id))
-        await Promise.all([
-          tx.done,
-          ...linked.filter((entry) => !desiredIds.has(entry.id)).map((entry) =>
-            Promise.resolve().then(() => store.delete(entry.id))),
-          ...desired.map((entry) => Promise.resolve().then(() => {
-            const existing = linked.find((record) => record.id === entry.id)
-            if (existing && existing.amount_paise === entry.amount_paise
-              && existing.transaction_date === entry.transaction_date && existing.description === entry.description) return
-            return store.put({ ...entry, created_at: existing?.created_at ?? timestamp, updated_at: timestamp })
-          })),
-          Promise.resolve().then(() => tx.objectStore('insurancePolicies').put(saved)),
-        ])
-        return saved
+        return await withQueuedWrite(db, ['insurancePolicies', 'transactions'], async (tx) => {
+          const policies = await tx.objectStore('insurancePolicies').getAll()
+          const records = await tx.objectStore('transactions').getAll()
+          policies.forEach(validateSavedInsurance)
+          verifyInsuranceExpenses(policies, records)
+          const current = original ? policies.find((policy) => policy.id === original.id) : undefined
+          if (original && (!current || current.updated_at !== original.updated_at)) {
+            throw new Error('This policy changed in another tab. Cancel and reload Insurance.')
+          }
+          const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
+          const saved: InsurancePolicy = {
+            ...validated, id: current?.id ?? createId(), created_at: current?.created_at ?? timestamp, updated_at: timestamp,
+          }
+          const store = tx.objectStore('transactions')
+          const linked = records.filter((record) => record.insurance_policy_id === saved.id)
+          const desired = insuranceExpenses(saved)
+          const desiredIds = new Set(desired.map((entry) => entry.id))
+          await Promise.all([
+            ...linked.filter((entry) => !desiredIds.has(entry.id)).map((entry) =>
+              Promise.resolve().then(() => store.delete(entry.id))),
+            ...desired.map((entry) => Promise.resolve().then(() => {
+              const existing = linked.find((record) => record.id === entry.id)
+              if (existing && existing.amount_paise === entry.amount_paise
+                && existing.transaction_date === entry.transaction_date && existing.description === entry.description) return
+              return store.put({ ...entry, created_at: existing?.created_at ?? timestamp, updated_at: timestamp })
+            })),
+            Promise.resolve().then(() => tx.objectStore('insurancePolicies').put(saved)),
+          ])
+          return saved
+        })
       } finally { db.close() }
     },
   }
@@ -1303,23 +1281,33 @@ function validateBackupRecord(storeName: BackupStoreName, record: BackupRecord) 
       break
     case 'cardPayments':
       if (typeof record.cardId !== 'string' || typeof record.month !== 'string'
-        || !isValidDate(`${record.month}-01`) || typeof record.date !== 'string'
-        || record.month > todayLocal().slice(0, 7) || record.date > todayLocal()) {
+        || !isValidDate(`${record.month}-01`) || typeof record.date !== 'string' || !isValidDate(record.date)
+        || record.month > todayLocal().slice(0, 7) || record.date > todayLocal()
+        || typeof record.amount_paise !== 'number') {
         throw new Error('The backup contains an invalid card payment.')
       }
-      validateInput({
-        type: 'expense',
-        amount_paise: record.amount_paise as number,
-        description: 'Card payment',
-        category: 'Credit Card',
-        transaction_date: record.date,
-      })
+      validateCardPaymentAmount(record.amount_paise)
       requireTimestamps('updated_at')
       break
     case 'equityContributions':
-      validateDomain<EquityContributionInput>(validateEquityContribution)
+      if (record.archived !== undefined && typeof record.archived !== 'boolean') {
+        throw new Error('The backup contains an invalid SIP archive status.')
+      }
+      if (!record.archived) validateDomain<EquityContributionInput>(validateEquityContribution)
+      else if (!Array.isArray(record.allocations) || record.allocations.length !== 0
+        || record.unallocated_amount_paise !== record.amount_paise
+        || typeof record.date !== 'string' || !isValidDate(record.date) || record.date > todayLocal()) {
+        throw new Error('The backup contains an invalid archived SIP contribution.')
+      }
       if (!Number.isSafeInteger(record.amount_paise) || (record.amount_paise as number) <= 0) {
         throw new Error('The backup contains an invalid SIP contribution amount.')
+      }
+      if (!Array.isArray(record.allocations)
+        || (record.unallocated_amount_paise !== undefined
+          && (!Number.isSafeInteger(record.unallocated_amount_paise) || (record.unallocated_amount_paise as number) < 0))
+        || record.allocations.reduce((total: number, allocation: { amount_paise: number }) => total + allocation.amount_paise, 0)
+          + ((record.unallocated_amount_paise as number | undefined) ?? 0) !== record.amount_paise) {
+        throw new Error('The backup contains an inconsistent SIP contribution total.')
       }
       requireTimestamps('created_at', 'updated_at')
       break
@@ -1332,8 +1320,8 @@ function validateBackupRecord(storeName: BackupStoreName, record: BackupRecord) 
         throw new Error('The backup contains an invalid home loan ID.')
       }
       validateDomain<HomeLoanInput>(validateHomeLoan)
-      if (typeof record.expenses_through !== 'string' || !isValidDate(`${record.expenses_through}-01`)) {
-        throw new Error('The backup contains an invalid home-loan expense month.')
+      if (typeof record.expenses_through !== 'string' || !isValidDate(record.expenses_through)) {
+        throw new Error('The backup contains an invalid home-loan expense date.')
       }
       requireTimestamps('created_at', 'updated_at')
       break
@@ -1501,13 +1489,14 @@ export function createBackupRepository(databaseName = DATABASE_NAME) {
           cardMonths.add(key)
         }
 
-        const write = database.transaction(BACKUP_STORE_NAMES, 'readwrite')
-        const requests: Promise<unknown>[] = []
-        for (const storeName of BACKUP_STORE_NAMES) {
-          const store = write.objectStore(storeName)
-          for (const record of additions[storeName]) requests.push(store.add(record as never))
-        }
-        await Promise.all([...requests, write.done])
+        await withQueuedWrite(database, [...BACKUP_STORE_NAMES], async (write) => {
+          const requests: Promise<unknown>[] = []
+          for (const storeName of BACKUP_STORE_NAMES) {
+            const store = write.objectStore(storeName)
+            for (const record of additions[storeName]) requests.push(store.add(record as never))
+          }
+          await Promise.all(requests)
+        })
         return {
           added: Object.values(additions).reduce((total, records) => total + records.length, 0),
           skipped,
@@ -1520,3 +1509,588 @@ export function createBackupRepository(databaseName = DATABASE_NAME) {
 }
 
 export const backupRepository = createBackupRepository()
+
+type SyncCollection = Exclude<BackupStoreName, 'loanDocuments'>
+
+export interface LedgerWriteChange {
+  collection: SyncCollection
+  record_id: string
+  data: BackupRecord | null
+  deleted: boolean
+}
+
+export interface PendingLedgerWrite {
+  operationId: string
+  queuedAt: string
+  changes: LedgerWriteChange[]
+  attachments?: PendingAttachmentChange[]
+}
+
+export interface PendingAttachmentChange {
+  recordId: string
+  loanId: string
+  document: LoanDocument | null
+}
+
+function validateQueuedChanges(changes: LedgerWriteChange[]) {
+  if (changes.length < 1 || changes.length > 1000) {
+    throw new Error('A queued save must contain between 1 and 1000 record changes.')
+  }
+  const keys = new Set<string>()
+  for (const change of changes) {
+    if (!BACKUP_STORE_NAMES.includes(change.collection) || (change.collection as string) === 'loanDocuments'
+      || typeof change.record_id !== 'string' || !change.record_id || change.record_id.length > 200
+      || typeof change.deleted !== 'boolean') {
+      throw new Error('A queued save contains an invalid record key or deletion status.')
+    }
+    if ((change.collection === 'equityPortfolio' && change.record_id !== 'primary')
+      || (change.collection === 'homeLoans' && !['primary', 'personal'].includes(change.record_id))) {
+      throw new Error('A queued save contains an invalid singleton record key.')
+    }
+    const key = JSON.stringify([change.collection, change.record_id])
+    if (keys.has(key)) throw new Error('A queued save contains duplicate record keys.')
+    keys.add(key)
+    if (change.deleted) {
+      if (change.data !== null) throw new Error('A queued deletion must not contain record data.')
+    } else {
+      if (!isObject(change.data) || recordKey(change.collection, change.data) !== change.record_id) {
+        throw new Error('A queued save has mismatched record data.')
+      }
+      validateBackupRecord(change.collection, change.data)
+    }
+  }
+}
+
+function pendingWrite(changes: LedgerWriteChange[], attachments: PendingAttachmentChange[] = []): PendingLedgerWrite {
+  if (changes.length) validateQueuedChanges(changes)
+  if (changes.length + attachments.length > 1000) {
+    throw new Error('This linked save contains too many changes to queue safely. No records were changed.')
+  }
+  if (new TextEncoder().encode(JSON.stringify(changes)).length > 1024 * 1024) {
+    throw new Error('This linked save is too large to queue safely. No records were changed.')
+  }
+  return {
+    operationId: createId(), queuedAt: new Date().toISOString(), changes,
+    ...(attachments.length ? { attachments } : {}),
+  }
+}
+
+type QueuedTransaction = IDBPTransaction<LedgerDatabase, (BackupStoreName | 'syncOutbox' | 'syncControl')[], 'readwrite'>
+
+async function abortQueuedWrite(transaction: QueuedTransaction, reason: unknown): Promise<never> {
+  try {
+    transaction.abort()
+  } catch (abortReason) {
+    if (!(abortReason instanceof DOMException) || abortReason.name !== 'InvalidStateError') throw abortReason
+  }
+  const aborted = await transaction.done.then(
+    () => ({ ok: true as const }),
+    (failure: unknown) => ({ ok: false as const, reason: failure }),
+  )
+  if (!aborted.ok && reason instanceof DOMException && reason.name === 'TransactionInactiveError') {
+    throw aborted.reason
+  }
+  throw reason
+}
+
+async function withQueuedWrite<R>(
+  database: IDBPDatabase<LedgerDatabase>,
+  stores: BackupStoreName[],
+  write: (transaction: QueuedTransaction) => Promise<R>,
+): Promise<R> {
+  const scope: (BackupStoreName | 'syncOutbox' | 'syncControl')[] = [...stores, 'syncOutbox', 'syncControl']
+  const transaction = database.transaction(scope, 'readwrite')
+  const completion = transaction.done.then(
+    () => ({ ok: true as const }),
+    (reason: unknown) => ({ ok: false as const, reason }),
+  )
+  try {
+    if ((await transaction.objectStore('syncControl').get('primary'))?.setup) {
+      throw new Error('First-sync setup is pending. Retry setup before editing financial records.')
+    }
+    // Compare within the write transaction so reconcilers, cascades and restores cannot omit a mutation.
+    const before = await Promise.all(stores.map((name) => transaction.objectStore(name).getAll()))
+    const result = await write(transaction)
+    const after = await Promise.all(stores.map((name) => transaction.objectStore(name).getAll()))
+    const changes: LedgerWriteChange[] = []
+    const attachments: PendingAttachmentChange[] = []
+    for (const [index, collection] of stores.entries()) {
+      if (collection === 'loanDocuments') {
+        const prior = new Map(before[index].map((record) => [record.id, record]))
+        const current = new Map(after[index].map((record) => [record.id, record]))
+        for (const record of after[index]) {
+          if ('file' in record && !prior.has(record.id)) {
+            validateDocument(record.file)
+            attachments.push({ recordId: record.id, loanId: record.loanId, document: record })
+          }
+        }
+        for (const record of before[index]) {
+          if ('file' in record && !current.has(record.id)) {
+            attachments.push({ recordId: record.id, loanId: record.loanId, document: null })
+          }
+        }
+        continue
+      }
+      const prior = new Map(before[index].map((record) => [record.id, record]))
+      const current = new Map(after[index].map((record) => [record.id, record]))
+      for (const record of after[index]) {
+        if (stableJson(prior.get(record.id)) !== stableJson(record)) {
+          const data: unknown = JSON.parse(JSON.stringify(record))
+          if (!isObject(data)) throw new Error('Could not queue the saved financial record.')
+          changes.push({ collection, record_id: record.id, data, deleted: false })
+        }
+      }
+      for (const record of before[index]) {
+        if (!current.has(record.id)) changes.push({ collection, record_id: record.id, data: null, deleted: true })
+      }
+    }
+    if (changes.length || attachments.length) {
+      await transaction.objectStore('syncOutbox').add(pendingWrite(changes, attachments))
+    }
+    const committed = await completion
+    if (!committed.ok) throw committed.reason
+    return result
+  } catch (reason) {
+    return abortQueuedWrite(transaction, reason)
+  }
+}
+
+export interface LocalSyncRecord {
+  collection: BackupStoreName
+  record: BackupRecord
+}
+
+export function validateSyncRecords(records: LocalSyncRecord[]) {
+  const stores = new Map<BackupStoreName, BackupRecord[]>(BACKUP_STORE_NAMES.map((name) => [name, []]))
+  const keys = new Set<string>()
+  for (const { collection, record } of records) {
+    const entries = stores.get(collection)
+    if (!entries) throw new Error('Cloud snapshot contains an unknown collection.')
+    const id = recordKey(collection, record)
+    const key = JSON.stringify([collection, id])
+    if (keys.has(key)) throw new Error('Cloud snapshot contains duplicate record keys.')
+    keys.add(key)
+    validateBackupRecord(collection, record)
+    if (collection === 'loanDocuments') {
+      if (!isBlob(record.file)) throw new Error('Cloud attachment is missing its file.')
+      validateDocument(record.file)
+    }
+    entries.push(record)
+  }
+  const transactions = stores.get('transactions')!
+  const loans = stores.get('loans')!
+  const loanIds = new Set(loans.map((record) => record.id))
+  for (const document of stores.get('loanDocuments')!) {
+    if (!loanIds.has(document.loanId)) throw new Error('Cloud attachment has no matching loan.')
+  }
+  const cardIds = new Set(stores.get('creditCards')!.map((record) => record.id))
+  const cardMonths = new Set<string>()
+  for (const payment of stores.get('cardPayments')!) {
+    if (typeof payment.amount_paise !== 'number') throw new Error('Cloud card payment has an invalid amount.')
+    validateCardPaymentAmount(payment.amount_paise)
+    const key = JSON.stringify([payment.cardId, payment.month])
+    if (!cardIds.has(payment.cardId) || cardMonths.has(key)) throw new Error('Cloud card payment has invalid or duplicate linkage.')
+    cardMonths.add(key)
+    const linked = transactions.find((record) => record.id === payment.id)
+    if (!linked || linked.card_payment_id !== payment.id || linked.amount_paise !== payment.amount_paise
+      || linked.transaction_date !== payment.date || linked.type !== 'expense') throw new Error('Cloud card payment expense is inconsistent.')
+  }
+  const homeLoans = stores.get('homeLoans')!
+  for (const record of homeLoans) {
+    const loan = record as unknown as HomeLoan
+    validateSavedHomeLoan(loan, todayLocal())
+    const expected = homeLoanExpenses(loan, loan.expenses_through)
+    const linked = transactions.filter((entry) => entry.home_loan_id === loan.id)
+    if (linked.length !== expected.length || expected.some((entry) => !linked.some((item) =>
+      item.id === entry.id && item.amount_paise === entry.amount_paise && item.transaction_date === entry.transaction_date
+      && item.description === entry.description && item.category === entry.category && item.type === entry.type))) {
+      throw new Error('Cloud loan expenses are inconsistent.')
+    }
+  }
+  const chits = stores.get('chits')!
+  for (const record of chits) validateSavedChit(record as unknown as Chit, todayLocal())
+  const expectedChits = chits.flatMap((record) => chitInvestments(record as unknown as Chit))
+  const linkedChits = transactions.filter((record) => record.chit_id)
+  if (linkedChits.length !== expectedChits.length || expectedChits.some((entry) => !linkedChits.some((item) =>
+    item.id === entry.id && item.chit_id === entry.chit_id && item.amount_paise === entry.amount_paise
+    && item.transaction_date === entry.transaction_date && item.type === entry.type
+    && item.description === entry.description && item.category === entry.category))) throw new Error('Cloud chit investments are inconsistent.')
+  verifyInsuranceExpenses(stores.get('insurancePolicies')! as unknown as InsurancePolicy[], transactions as unknown as Transaction[])
+  const contributions = stores.get('equityContributions')!
+  for (const contribution of contributions) {
+    const linked = transactions.find((record) => record.id === contribution.transaction_id)
+    if (!linked || linked.equity_contribution_id !== contribution.id || linked.type !== 'investment'
+      || linked.category !== 'SIP' || linked.amount_paise !== contribution.amount_paise
+      || linked.transaction_date !== contribution.date) throw new Error('Cloud SIP investment is inconsistent.')
+  }
+  for (const loan of loans) {
+    const linked = transactions.filter((record) => record.loan_id === loan.id)
+    if (loan.direction === 'lent' ? linked.length !== 1 || linked[0].amount_paise !== loan.principal_paise
+      || linked[0].type !== 'investment' || linked[0].category !== 'P2P lending' || linked[0].transaction_date !== loan.start_date
+      : linked.length !== 0) throw new Error('Cloud P2P principal investment is inconsistent.')
+  }
+  for (const record of transactions) {
+    if ((record.card_payment_id && !stores.get('cardPayments')!.some((payment) => payment.id === record.card_payment_id && payment.id === record.id))
+      || (record.equity_contribution_id && !contributions.some((entry) => entry.id === record.equity_contribution_id && entry.transaction_id === record.id))
+      || (record.home_loan_id && !homeLoans.some((entry) => entry.id === record.home_loan_id))
+      || (record.chit_id && !chits.some((entry) => entry.id === record.chit_id))
+      || (record.loan_id && !loanIds.has(record.loan_id))) throw new Error('Cloud transaction has an orphaned module link.')
+  }
+}
+
+function syncStateFingerprint(records: LocalSyncRecord[]) {
+  return stableJson(records.map(({ collection, record }) => ({
+    collection, record: collection === 'loanDocuments' && isBlob(record.file)
+      ? { ...record, file: { type: record.file.type, size: record.file.size } } : record,
+  })))
+}
+
+export interface SyncSetupStatus {
+  financialRecords: number
+  attachments: number
+  attachmentBytes: number
+  pendingOperations: number
+}
+
+export interface SyncSetupReview extends SyncSetupStatus {
+  records: LocalSyncRecord[]
+  pendingOperationIds: string[]
+}
+
+export async function verifySyncBackup(input: unknown, records: LocalSyncRecord[]): Promise<void> {
+  const backup = validateBackup(input)
+  validateSyncRecords(records)
+  for (const collection of BACKUP_STORE_NAMES) {
+    const local = records.filter((entry) => entry.collection === collection)
+    const saved = new Map(backup[collection].map((record) => [recordKey(collection, record), record]))
+    if (local.length !== saved.size) throw new Error('The backup does not match this complete ledger. Download a fresh backup and try again.')
+    for (const { record } of local) {
+      const copy = saved.get(recordKey(collection, record))
+      if (!copy || !await sameBackupRecord(collection, record, copy)) {
+        throw new Error('The backup does not match this complete ledger, including attachment bytes. Download a fresh backup and try again.')
+      }
+    }
+  }
+}
+
+export async function exportSyncBackup(records: LocalSyncRecord[]): Promise<Blob> {
+  validateSyncRecords(records)
+  const stores = {} as BackupStores
+  for (const collection of BACKUP_STORE_NAMES) {
+    stores[collection] = await Promise.all(records.filter((entry) => entry.collection === collection)
+      .map(({ record }) => encodeBackupRecord(collection, record)))
+  }
+  return new Blob([JSON.stringify({
+    format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), stores,
+  }, null, 2)], { type: 'application/json' })
+}
+
+export interface SyncControl {
+  enabled: boolean
+  paused: boolean
+  lastSuccess?: string
+  setup?: {
+    operationId: string
+    source: 'local' | 'cloud'
+    expected: import('./sync').CloudSnapshot
+    records: LocalSyncRecord[]
+    checkpoint: string
+    desired: import('./sync').RemoteChange[] | null
+  }
+}
+
+function setupFingerprint(records: LocalSyncRecord[], pending: PendingLedgerWrite[]) {
+  return stableJson({ records: syncStateFingerprint(records), pending })
+}
+
+export function createSyncControlRepository(databaseName = DATABASE_NAME) {
+  return {
+    async get(): Promise<SyncControl> {
+      const database = await connect(databaseName)
+      try { return await database.get('syncControl', 'primary') ?? { enabled: false, paused: true } }
+      finally { database.close() }
+    },
+    async pause(paused: boolean): Promise<void> {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction('syncControl', 'readwrite')
+        const state = await tx.store.get('primary') ?? { enabled: false, paused: true }
+        await tx.store.put({ ...state, paused }, 'primary')
+        await tx.done
+      } finally { database.close() }
+    },
+    async cancel(operationId: string): Promise<void> {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction('syncControl', 'readwrite')
+        const state = await tx.store.get('primary')
+        if (state?.setup?.operationId !== operationId) {
+          await tx.done
+          throw new Error('Pending setup changed. Reload before retrying cancellation.')
+        }
+        await tx.store.put({ enabled: false, paused: true }, 'primary')
+        await tx.done
+      } finally { database.close() }
+    },
+    async capture() {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox'], 'readonly')
+        const records: LocalSyncRecord[] = []
+        for (const collection of BACKUP_STORE_NAMES) {
+          for (const record of await tx.objectStore(collection).getAll()) records.push({ collection, record: { ...record } })
+        }
+        const pending = await tx.objectStore('syncOutbox').getAll()
+        await tx.done
+        return { records, checkpoint: setupFingerprint(records, pending) }
+      } finally { database.close() }
+    },
+    async stage(setup: NonNullable<SyncControl['setup']>): Promise<void> {
+      await this.finish(setup.records, setup.checkpoint, { enabled: false, paused: true, setup }, false)
+    },
+    async finish(records: LocalSyncRecord[], checkpoint: string, control: SyncControl, replace = true): Promise<void> {
+      validateSyncRecords(records)
+      const database = await connect(databaseName)
+      const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl'], 'readwrite')
+      const done = tx.done.then(() => ({ ok: true as const }), (reason: unknown) => ({ ok: false as const, reason }))
+      try {
+        const current: LocalSyncRecord[] = []
+        for (const collection of BACKUP_STORE_NAMES) {
+          for (const record of await tx.objectStore(collection).getAll()) current.push({ collection, record: { ...record } })
+        }
+        const pending = await tx.objectStore('syncOutbox').getAll()
+        if (setupFingerprint(current, pending) !== checkpoint) throw new Error('Local ledger changed after review. Pending setup is retained; do not discard its operation ID.')
+        if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(database.name)) throw new Error('Account changed. Local records were not replaced.')
+        const existing = await tx.objectStore('syncControl').get('primary')
+        if (!replace && existing?.setup) throw new Error('An attempted setup already exists. Retry that operation first.')
+        if (replace) {
+          for (const collection of BACKUP_STORE_NAMES) await tx.objectStore(collection).clear()
+          for (const { collection, record } of records) await tx.objectStore(collection).add(record as never)
+          await tx.objectStore('syncOutbox').clear()
+        }
+        await tx.objectStore('syncControl').put(control, 'primary')
+        const result = await done
+        if (!result.ok) throw result.reason
+      } catch (reason) {
+        try { tx.abort() } catch (error) {
+          if (!(error instanceof DOMException) || error.name !== 'InvalidStateError') throw error
+        }
+        await done
+        throw reason
+      } finally { database.close() }
+    },
+    async success(): Promise<void> {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction('syncControl', 'readwrite')
+        const state = await tx.store.get('primary')
+        if (!state?.enabled || state.setup) throw new Error('Complete first-sync setup before syncing.')
+        await tx.store.put({ ...state, lastSuccess: new Date().toISOString() }, 'primary')
+        await tx.done
+      } finally { database.close() }
+    },
+  }
+}
+
+export function createSyncSetupRepository(databaseName = DATABASE_NAME) {
+  async function readState() {
+    const database = await connect(databaseName)
+    try {
+      const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox'], 'readonly')
+      const records: LocalSyncRecord[] = []
+      for (const collection of BACKUP_STORE_NAMES) {
+        for (const record of await tx.objectStore(collection).getAll()) records.push({ collection, record: { ...record } })
+      }
+      const pending = await tx.objectStore('syncOutbox').getAll()
+      await tx.done
+      if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(database.name)) {
+        throw new Error('The signed-in account changed. Sync setup was not prepared.')
+      }
+      return { records, pending, database: database.name }
+    } finally { database.close() }
+  }
+
+  function status(records: LocalSyncRecord[], pending: PendingLedgerWrite[]): SyncSetupStatus {
+    const documents = records.filter(({ collection }) => collection === 'loanDocuments')
+    return {
+      financialRecords: records.length - documents.length,
+      attachments: documents.length,
+      attachmentBytes: documents.reduce((total, { record }) => {
+        if (!isBlob(record.file)) throw new Error('A local attachment is missing its file. Sync setup was not prepared.')
+        return total + record.file.size
+      }, 0),
+      pendingOperations: pending.length,
+    }
+  }
+
+  return {
+    async status(): Promise<SyncSetupStatus> {
+      const { records, pending } = await readState()
+      return status(records, pending)
+    },
+    async review(input: unknown): Promise<SyncSetupReview> {
+      validateBackup(input)
+      const initial = await readState()
+      await verifySyncBackup(input, initial.records)
+      // Blob reads must finish outside IndexedDB transactions. Recheck for intervening saves afterward.
+      const current = await readState()
+      if (initial.database !== current.database
+        || syncStateFingerprint(initial.records) !== syncStateFingerprint(current.records)
+        || stableJson(initial.pending) !== stableJson(current.pending)) {
+        throw new Error('Local records or pending saves changed during backup verification. Download a fresh backup and try again.')
+      }
+      return {
+        ...status(initial.records, initial.pending),
+        records: initial.records,
+        pendingOperationIds: initial.pending.map((operation) => operation.operationId),
+      }
+    },
+  }
+}
+
+export const syncSetupRepository = createSyncSetupRepository()
+
+export function createLocalSyncStore(databaseName = DATABASE_NAME) {
+  return {
+    async checkpoint(): Promise<string> {
+      const database = await connect(databaseName)
+      try {
+        const tx = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox'], 'readonly')
+        const records: LocalSyncRecord[] = []
+        const pending = await tx.objectStore('syncOutbox').count()
+        if (pending) throw new Error('Upload pending changes before downloading cloud records.')
+        for (const collection of BACKUP_STORE_NAMES) {
+          for (const record of await tx.objectStore(collection).getAll()) records.push({ collection, record: { ...record } })
+        }
+        await tx.done
+        return syncStateFingerprint(records)
+      } finally { database.close() }
+    },
+    async replace(records: LocalSyncRecord[], checkpoint: string): Promise<void> {
+      validateSyncRecords(records)
+      const database = await connect(databaseName)
+      const scope: (BackupStoreName | 'syncOutbox' | 'syncControl')[] = [...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl']
+      const tx = database.transaction(scope, 'readwrite')
+      const completion = tx.done.then(() => ({ ok: true as const }), (reason: unknown) => ({ ok: false as const, reason }))
+      try {
+        const control = await tx.objectStore('syncControl').get('primary')
+        if (control && (!control.enabled || control.paused || control.setup)) {
+          throw new Error('Sync paused or setup pending. Local records were not replaced.')
+        }
+        const existing: LocalSyncRecord[] = []
+        if (await tx.objectStore('syncOutbox').count()) throw new Error('New local changes arrived during download. Retry sync.')
+        for (const collection of BACKUP_STORE_NAMES) {
+          for (const record of await tx.objectStore(collection).getAll()) existing.push({ collection, record: { ...record } })
+        }
+        if (syncStateFingerprint(existing) !== checkpoint) throw new Error('Local records changed during download. Retry sync.')
+        if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(database.name)) {
+          throw new Error('The signed-in account changed during download. Local records were not changed.')
+        }
+        for (const collection of BACKUP_STORE_NAMES) await tx.objectStore(collection).clear()
+        for (const { collection, record } of records) await tx.objectStore(collection).add(record as never)
+        const committed = await completion
+        if (!committed.ok) throw committed.reason
+      } catch (reason) {
+        return await abortQueuedWrite(tx, reason)
+      } finally { database.close() }
+    },
+  }
+}
+
+export function createLocalWriteQueue(databaseName = DATABASE_NAME) {
+  return {
+    async acknowledge(operation: PendingLedgerWrite): Promise<void> {
+      const database = await connect(databaseName)
+      try {
+        const snapshot = await database.getAll('syncOutbox')
+        const entry = snapshot.find((pending) => pending.operationId === operation.operationId)
+        if (!entry) throw new Error('The acknowledged operation is no longer pending.')
+        for (const [index, attachment] of (entry.attachments ?? []).entries()) {
+          const expected = operation.attachments?.[index]
+          if (!expected || attachment.recordId !== expected.recordId || attachment.loanId !== expected.loanId
+            || Boolean(attachment.document) !== Boolean(expected.document)
+            || (attachment.document && expected.document
+              && !await sameBackupRecord('loanDocuments', { ...attachment.document }, { ...expected.document }))) {
+            throw new Error('The acknowledged attachment differs from the local queue.')
+          }
+        }
+        const transaction = database.transaction(['syncOutbox', 'syncControl'], 'readwrite')
+        const completion = transaction.done.then(
+          () => ({ ok: true as const }),
+          (reason: unknown) => ({ ok: false as const, reason }),
+        )
+        try {
+          const control = await transaction.objectStore('syncControl').get('primary')
+          if (control && (!control.enabled || control.paused || control.setup)) {
+            throw new Error('Sync paused or setup pending. Pending operations were retained.')
+          }
+          let cursor = await transaction.objectStore('syncOutbox').openCursor()
+          while (cursor && cursor.value.operationId !== operation.operationId) cursor = await cursor.continue()
+          if (!cursor) throw new Error('The acknowledged operation is no longer pending.')
+          const stored = cursor.value
+          if (stableJson(stored.changes) !== stableJson(operation.changes)
+            || stored.queuedAt !== operation.queuedAt
+            || stableJson(stored) !== stableJson(entry)
+            || (stored.attachments?.length ?? 0) !== (operation.attachments?.length ?? 0)) {
+            throw new Error('The acknowledged operation differs from the local queue.')
+          }
+          if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(database.name)) {
+            throw new Error('The signed-in account changed. Pending operations were retained.')
+          }
+          await cursor.delete()
+          const committed = await completion
+          if (!committed.ok) throw committed.reason
+        } catch (reason) {
+          // Abort before surfacing mismatched acknowledgments; retain all pending bytes.
+          try { transaction.abort() } catch (abortReason) {
+            if (!(abortReason instanceof DOMException) || abortReason.name !== 'InvalidStateError') throw abortReason
+          }
+          await completion
+          throw reason
+        }
+      } finally { database.close() }
+    },
+    async commit(changes: LedgerWriteChange[]): Promise<PendingLedgerWrite> {
+      // Freeze JSON now, before awaiting storage; retries must retain this exact payload.
+      const serialized = JSON.stringify(changes)
+      const frozen: LedgerWriteChange[] = JSON.parse(serialized)
+      validateQueuedChanges(frozen)
+      const pending = pendingWrite(frozen)
+      const database = await connect(databaseName)
+      try {
+        const transaction = database.transaction([...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl'], 'readwrite')
+        const completion = transaction.done.then(
+          () => ({ ok: true as const }),
+          (reason: unknown) => ({ ok: false as const, reason }),
+        )
+        try {
+          if ((await transaction.objectStore('syncControl').get('primary'))?.setup) {
+            throw new Error('First-sync setup is pending. Retry setup before editing financial records.')
+          }
+          await Promise.all(frozen.map((change) => Promise.resolve().then(async () => {
+            const store = transaction.objectStore(change.collection)
+            if (change.deleted) await store.delete(change.record_id)
+            else await store.put(change.data as never)
+          })))
+          await transaction.objectStore('syncOutbox').add(pending)
+          const committed = await completion
+          if (!committed.ok) throw committed.reason
+          return pending
+        } catch (reason) {
+          return await abortQueuedWrite(transaction, reason)
+        }
+      } finally {
+        database.close()
+      }
+    },
+
+    async list(): Promise<PendingLedgerWrite[]> {
+      const database = await connect(databaseName)
+      try {
+        return await database.getAll('syncOutbox')
+      } finally {
+        database.close()
+      }
+    },
+  }
+}

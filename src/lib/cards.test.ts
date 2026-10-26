@@ -68,9 +68,18 @@ describe('linked credit card payments', () => {
     await expect(cards.addCard(' ')).rejects.toThrow('card name')
     for (const override of [
       { month: '2026-13' }, { month: '9999-01' }, { date: '2026-02-30' },
-      { date: '9999-01-01' }, { amount_paise: 0 }, { amount_paise: 1.5 }, { cardId: 'missing' },
+      { date: '9999-01-01' }, { amount_paise: 1.5 }, { amount_paise: 50000001 }, { cardId: 'missing' },
     ]) await expect(cards.savePayment({ ...input, ...override })).rejects.toThrow()
     expect(await ledger.list()).toEqual([])
+  })
+  it('saves a zero payment and enforces the five-lakh maximum', async () => {
+    const { input } = await setup()
+    const zero = await cards.savePayment({ ...input, amount_paise: 0 })
+    expect(zero.amount_paise).toBe(0)
+    expect(await ledger.list()).toMatchObject([{ card_payment_id: zero.id, amount_paise: 0 }])
+    await cards.removePayment(zero)
+    const maximum = await cards.savePayment({ ...input, amount_paise: 50000000 })
+    expect(maximum.amount_paise).toBe(50000000)
   })
   it('queries only the requested card and inclusive month range', async () => {
     const { card, input } = await setup()
@@ -120,7 +129,7 @@ describe('linked credit card payments', () => {
     old.close()
     expect(await cards.list()).toEqual({ cards: [], payments: [] })
     const current = await openDB(name)
-    expect(current.version).toBe(12)
+    expect(current.version).toBe(14)
     expect(current.objectStoreNames.contains('equityContributions')).toBe(true)
     expect(current.objectStoreNames.contains('equityPortfolio')).toBe(true)
     expect(await current.get('loans', loan.id)).toEqual(loan)

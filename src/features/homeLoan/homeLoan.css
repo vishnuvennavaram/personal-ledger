@@ -1,4 +1,14 @@
 .home-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+.loans-page-heading { align-items: center; }
+.loans-page-heading > div:first-child { min-width: 0; }
+.loans-page-heading h1 { margin: 0; }
+.home-loan-caption { max-width: 430px; margin: 3px 0 0 !important; color: #7a847d !important; font-size: .68rem !important; }
+.loan-type-actions { flex-wrap: nowrap; margin: 0; }
+.loan-type-actions button { min-width: 44px; min-height: 42px; padding: 9px 13px; }
+.loan-type-actions button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.loan-title-actions > div { display: flex; gap: 4px; }
+.loan-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 9px; }
+.loan-icon-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .editor-dialog .home-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
 .home-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
 .home-workspace .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -13,4 +23,7 @@
   .home-workspace .welcome { flex-wrap: wrap; }
   .home-workspace .equity-section-heading { align-items: flex-start; flex-wrap: wrap; }
   .home-workspace .equity-history-row { align-items: flex-start; flex-wrap: wrap; }
+  .loans-page-heading { align-items: flex-start; flex-direction: row; }
+  .loan-type-actions { gap: 5px; }
+  .loan-type-actions button { padding: 8px 10px; }
 }

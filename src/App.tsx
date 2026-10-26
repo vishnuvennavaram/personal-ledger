@@ -12,14 +12,19 @@ import { MonthlyOutlook } from './features/equity/MonthlyOutlook'
 import { HomeLoanWorkspace } from './features/homeLoan/HomeLoanWorkspace'
 import { ChitWorkspace } from './features/chits/ChitWorkspace'
 import { InsuranceWorkspace } from './features/insurance/InsuranceWorkspace'
-import { InfoDisclosure } from './components/InfoDisclosure'
-import { ReloadButton } from './components/ReloadButton'
 import { BackupRestore } from './components/BackupRestore'
+import { InviteAdmin } from './components/InviteAdmin'
+import type { Account, LedgerAuth } from './lib/auth'
 import { useOutsideDismiss } from './lib/useOutsideDismiss'
 import './App.css'
 
-function App() {
-  const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance'>('general')
+interface AppProps {
+  auth?: LedgerAuth
+  account?: Account
+}
+
+function App({ auth, account }: AppProps) {
+  const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance' | 'admin'>('outlook')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [storageError, setStorageError] = useState('')
@@ -47,12 +52,6 @@ function App() {
     setLoading(true)
     setStorageError('')
     void load()
-  }
-
-  function refreshLedger() {
-    setFilters({ startMonth: '', endMonth: '', category: '', type: '' })
-    setNotice('')
-    reload()
   }
 
   useEffect(() => {
@@ -109,22 +108,8 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <a className="brand" href="./" aria-label="Personal Ledger home">
-          <img src="/ledger.svg" width="42" height="42" alt="" />
-          <span>Personal Ledger<small>A little clarity, every day.</small></span>
-        </a>
-        <div className="header-storage">
-          <span className="local-badge"><span aria-hidden="true" />Local-only ledger</span>
-          <InfoDisclosure className="storage-info">
-            <summary>On this device, in this browser</summary>
-            <p>No login, cloud backup, or sync. Download a full backup regularly and keep it separate from this device.
-              Avoid private browsing and do not clear site data. Anyone with access to this browser profile can view these records.</p>
-          </InfoDisclosure>
-        </div>
-      </header>
-
       <main>
+        <BackupRestore onRestored={() => window.location.reload()} />
         <nav className="workspace-nav" aria-label="Ledger sections">
           <button aria-pressed={workspace === 'outlook'} onClick={() => setWorkspace('outlook')}>Monthly Outlook</button>
           <button aria-pressed={workspace === 'equity'} onClick={() => setWorkspace('equity')}>SIP</button>
@@ -134,14 +119,12 @@ function App() {
           <button aria-pressed={workspace === 'loans'} onClick={() => setWorkspace('loans')}>P2P</button>
           <button aria-pressed={workspace === 'insurance'} onClick={() => setWorkspace('insurance')}>Insurance</button>
           <button aria-pressed={workspace === 'general'} onClick={() => setWorkspace('general')}>Transactions</button>
+          {auth && account && <button aria-pressed={workspace === 'admin'} onClick={() => setWorkspace('admin')}>Admin</button>}
         </nav>
-        <BackupRestore onRestored={() => window.location.reload()} />
         {workspace === 'general' && (
         <section className="welcome">
           <div className="page-heading-content">
-            <div className="page-heading"><h1>Transactions</h1>
-              <ReloadButton label="Reload ledger" disabled={loading || busy || editor !== null || !!pendingDelete} onClick={refreshLedger} />
-            </div>
+            <div className="page-heading"><h1>Transactions</h1></div>
           </div>
           <button className="primary add-button" disabled={disabled} onClick={() => { setNotice(''); setEditor('new') }}>
             <span aria-hidden="true">+</span> Add transaction
@@ -151,7 +134,11 @@ function App() {
 
         {!online && <aside className="storage-note offline-label">You appear offline. This page and its saved records remain available. Offline reopening works after the app has loaded online at least once.</aside>}
 
-        {workspace === 'loans' ? <LendingWorkspace onTransactionsChanged={() => void load()} /> : workspace === 'cards' ? <CardWorkspace onChanged={reload} />
+        {workspace === 'admin' && auth && account ? <section className="admin-workspace" aria-labelledby="admin-title">
+          <div className="welcome"><h1 id="admin-title">Admin</h1></div>
+          <InviteAdmin auth={auth} email={account.email} />
+          <p className="storage-note">Hard reset of another user&apos;s data is unavailable here. It requires a server-side, administrator-authorized operation; this browser cannot safely target or delete another account&apos;s records.</p>
+        </section> : workspace === 'loans' ? <LendingWorkspace onTransactionsChanged={() => void load()} /> : workspace === 'cards' ? <CardWorkspace onChanged={reload} />
           : workspace === 'equity' ? <EquitySipWorkspace onTransactionsChanged={() => void load()} />
             : workspace === 'home' ? <HomeLoanWorkspace onTransactionsChanged={load} />
               : workspace === 'chits' ? <ChitWorkspace onTransactionsChanged={load} />

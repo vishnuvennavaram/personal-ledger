@@ -8,7 +8,6 @@ import { formatDate, todayLocal } from '../../lib/ledger'
 import { loanAnniversary, parseRate } from '../../lib/loans'
 import { amountForInput, formatCompactRupees, formatMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
-import { ReloadButton } from '../../components/ReloadButton'
 import { LoanDialog } from '../loans/LoanForms'
 import '../loans/loans.css'
 import '../equity/equity.css'
@@ -123,18 +122,28 @@ function HomeLoanForm({ loan, editor, busy, error, onSave, onError, loanLabel }:
 
 export function HomeLoanWorkspace({ onTransactionsChanged }: { onTransactionsChanged: () => void }) {
   const [kind, setKind] = useState<'primary' | 'personal'>('primary')
+  const [refreshVersion, setRefreshVersion] = useState(0)
   return <section aria-label="Loans">
-    <div className="page-heading welcome"><h1>Loans</h1></div>
-    <div className="home-actions" role="group" aria-label="Loan type">
-      <button className="secondary" aria-pressed={kind === 'primary'} onClick={() => setKind('primary')}>Home loan</button>
-      <button className="secondary" aria-pressed={kind === 'personal'} onClick={() => setKind('personal')}>Personal loan</button>
+    <div className="welcome loans-page-heading">
+      <div><h1 id="home-loan-title">Loans</h1><p className="home-loan-caption">EMIs, part payments, rate resets, and the path to being debt-free.</p></div>
+      <div className="home-actions loan-type-actions" role="group" aria-label="Loan type">
+        <button className="secondary" aria-label="Home loan" title="Home loan" aria-pressed={kind === 'primary'} onClick={() => setKind('primary')}>HL</button>
+        <button className="secondary" aria-label="Personal loan" title="Personal loan" aria-pressed={kind === 'personal'} onClick={() => setKind('personal')}>PL</button>
+        <button className="secondary" aria-label="Refresh loans" title="Refresh loans"
+          onClick={() => {
+            if (window.confirm('Refresh loans? Any open loan form will be discarded.')) {
+              setKind('primary')
+              setRefreshVersion((version) => version + 1)
+            }
+          }}>Refresh</button>
+      </div>
     </div>
-    <LoanWorkspace key={kind} kind={kind} onTransactionsChanged={onTransactionsChanged} onReset={() => setKind('primary')} />
+    <LoanWorkspace key={`${kind}-${refreshVersion}`} kind={kind} onTransactionsChanged={onTransactionsChanged} />
   </section>
 }
 
-function LoanWorkspace({ kind, onTransactionsChanged, onReset }: {
-  kind: HomeLoan['id']; onTransactionsChanged: () => void; onReset: () => void
+function LoanWorkspace({ kind, onTransactionsChanged }: {
+  kind: HomeLoan['id']; onTransactionsChanged: () => void
 }) {
   const repository = kind === 'personal' ? personalLoanRepository : homeLoanRepository
   const loanLabel = kind === 'personal' ? 'personal loan' : 'home loan'
@@ -157,10 +166,6 @@ function LoanWorkspace({ kind, onTransactionsChanged, onReset }: {
   useEffect(() => { void load() }, [load])
 
   function reload() {
-    if (kind !== 'primary') {
-      onReset()
-      return
-    }
     setNotice('')
     setError('')
     setLoading(true)
@@ -216,14 +221,6 @@ function LoanWorkspace({ kind, onTransactionsChanged, onReset }: {
     `${index ? 'L' : 'M'}${xFor(point.date)},${175 - point.balance_paise / loan.outstanding_paise * 145}`).join(' ') : ''
 
   return <section className="equity-workspace home-workspace" aria-labelledby="home-loan-title">
-    <div className="welcome">
-      <div className="page-heading-content">
-        <div className="page-heading"><h2 id="home-loan-title">{title}</h2>
-          <ReloadButton label={`Reload ${loanLabel}`} disabled={loading || busy || editor !== null} onClick={reload} />
-        </div>
-        <p>EMIs, part payments, rate resets, and the path to being debt-free.</p>
-      </div>
-    </div>
     {notice && <p className="notice" role="status">{notice}</p>}
     {loading ? <p role="status">Opening {loanLabel}...</p> : storageError ? <p className="error" role="alert">
       {storageError} <button className="text-button" onClick={reload}>Retry {loanLabel}</button>
@@ -233,8 +230,18 @@ function LoanWorkspace({ kind, onTransactionsChanged, onReset }: {
       <button className="primary" onClick={() => open({ kind: 'terms' })}>Add {loanLabel}</button>
     </section> : <>
       <section className="card equity-panel">
-        <div className="equity-section-heading"><h2>{loan.name}</h2>
-          <button className="secondary" onClick={() => open({ kind: 'terms' })}>Edit {loanLabel}</button></div>
+        <div className="equity-section-heading loan-title-actions"><h2 id="loan-record-title">{loan.name}</h2>
+          <div>
+            <button className="text-button loan-icon-button" aria-label={`Edit ${loanLabel}`} title={`Edit ${loanLabel}`}
+              onClick={() => open({ kind: 'terms' })}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+            </button>
+            <button className="text-button danger loan-icon-button" aria-label={`Delete this ${loanLabel}`} title={`Delete ${loanLabel}`}
+              onClick={() => open({ kind: 'remove' })}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v7m4-7v7" /></svg>
+            </button>
+          </div>
+        </div>
         <div className="home-actions">
           <button className="primary" onClick={() => open({ kind: 'part' })}>Record part payment</button>
           <button className="secondary" onClick={() => open({ kind: 'reset' })}>Update interest rate</button>

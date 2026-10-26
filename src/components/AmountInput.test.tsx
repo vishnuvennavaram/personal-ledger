@@ -12,7 +12,7 @@ it('groups on blur and keeps plain exact digits while editing', async () => {
   const user = userEvent.setup()
   render(<Form />)
   const input = screen.getByRole('textbox')
-  expect(input).toHaveValue('1,00,000.25')
+  expect(input).toHaveValue('1,00,000')
   await user.click(input)
   expect(input).toHaveValue('100000.25')
   await user.clear(input)

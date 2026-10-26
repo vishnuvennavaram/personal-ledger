@@ -96,7 +96,7 @@ describe('live repayment allocation', () => {
     render(<LoanEntryForm loan={exampleLoan()} kind="payment" onSave={vi.fn()} onBusy={vi.fn()} />)
     fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-01-10' } })
     const amount = screen.getByLabelText('Total payment (whole INR)')
-    for (const value of ['50001', '1.50']) {
+    for (const value of ['50001', '0.49']) {
       fireEvent.change(amount, { target: { value } })
       expect(screen.queryByRole('region', { name: 'Payment allocation preview' })).not.toBeInTheDocument()
       expect(screen.getByRole('alert')).toHaveTextContent('Cannot preview')

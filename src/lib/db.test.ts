@@ -51,7 +51,7 @@ describe('IndexedDB repository', () => {
 
   it('rejects invalid input without changing the persisted record', async () => {
     const saved = await repository.add(exampleInput)
-    await expect(repository.add({ ...exampleInput, amount_paise: 0 })).rejects.toThrow()
+    await expect(repository.add({ ...exampleInput, amount_paise: 0 })).rejects.toThrow('Amount must be positive')
     await expect(repository.update(saved, { ...exampleInput, description: '' })).rejects.toThrow()
     expect(await repository.list()).toEqual([saved])
   })
@@ -129,6 +129,6 @@ describe('IndexedDB repository', () => {
     const database = await openDB(databaseName)
     await database.put('transactions', { ...saved, amount_paise: -1 })
     database.close()
-    await expect(repository.list()).rejects.toThrow('positive, safe integer')
+    await expect(repository.list()).rejects.toThrow('Amount must be positive')
   })
 })

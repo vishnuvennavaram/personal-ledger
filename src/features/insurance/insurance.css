@@ -1,8 +1,7 @@
-.insurance-title-info { display: flex; align-items: center; gap: 12px; }
+.insurance-category-note { margin: 3px 0 0 !important; color: #7a847d !important; font-size: .68rem !important; line-height: 1.3; }
 .insurance-workspace .page-heading-content { position: relative; }
 .insurance-workspace .section-heading { flex-wrap: wrap; }
 .insurance-workspace .page-heading { flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.insurance-workspace .insurance-title-info { margin-right: auto; }
 .insurance-workspace .page-heading > .primary { flex-shrink: 0; }
 .insurance-policy { padding: 10px 0; border-bottom: 1px solid #dfe4db; }
 .insurance-policy-row { display: flex; align-items: center; gap: 8px; }
@@ -13,7 +12,3 @@
 .insurance-payments { list-style: none; padding: 0; }
 .insurance-payments li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 0; border-top: 1px solid #dfe4db; }
 .insurance-payments small { display: block; color: #637067; margin-top: 4px; }
-.insurance-reminders { margin: 16px 0; }
-.insurance-reminders .section-heading { flex-wrap: wrap; gap: 12px; }
-.insurance-reminder-list { padding-left: 20px; }
-.insurance-reminder-list li { padding: 6px 0; overflow-wrap: anywhere; }

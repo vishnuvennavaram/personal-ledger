@@ -166,7 +166,7 @@ describe('chit persistence and investment lifecycle', () => {
     expect(await repository.list()).toEqual([])
     expect(await ledger.list()).toEqual([record])
     const db = await openDB(name)
-    expect(db.version).toBe(12)
+    expect(db.version).toBe(14)
     expect(db.objectStoreNames.contains('chits')).toBe(true)
     db.close()
   })

@@ -15,12 +15,13 @@ export function isValidDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-export function validateInput(input: TransactionInput): TransactionInput {
+export function validateInput(input: TransactionInput & { card_payment_id?: string }): TransactionInput & { card_payment_id?: string } {
   if (input.type !== 'income' && input.type !== 'expense' && input.type !== 'investment') {
     throw new Error('Choose income, expense, or investment.')
   }
-  if (!Number.isSafeInteger(input.amount_paise) || input.amount_paise <= 0) {
-    throw new Error('Amount must be a positive, safe integer in paise.')
+  if (!Number.isSafeInteger(input.amount_paise) || input.amount_paise < 0
+    || (input.amount_paise === 0 && !input.card_payment_id)) {
+    throw new Error('Amount must be positive, except a linked credit-card payment may be zero.')
   }
   const description = input.description.trim()
   const category = input.category.trim() || 'Other'

@@ -24,6 +24,7 @@ personal-ledger-backup*.json
 *.csv
 /backups/
 /exports/
+/supabase/.temp/
 
 # Generated browser automation output
 .playwright-mcp/

@@ -25,6 +25,37 @@ function fixture() {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('Supabase auth adapter', () => {
+  it('pins sync to an online-verified token owner and rejects stale sessions or mismatched users', async () => {
+    const { auth, client } = fixture()
+    expect(await auth.syncToken(user.id)).toBe(session.access_token)
+    expect(client.auth.getUser).toHaveBeenCalledWith(session.access_token)
+    await expect(auth.syncToken('other-account')).rejects.toThrow('no longer belongs')
+    vi.mocked(client.auth.getUser).mockResolvedValueOnce({ data: { user: { ...user, id: 'other' } }, error: null })
+    await expect(auth.syncToken(user.id)).rejects.toThrow('verify the sync account')
+    vi.mocked(client.auth.getSession).mockResolvedValueOnce({ data: { session: null }, error: null })
+    await expect(auth.syncToken(user.id)).rejects.toThrow('no longer belongs')
+  })
+  it('validates admin RPC responses and sends normalized email changes', async () => {
+    const { auth, fetch } = fixture()
+    expect(await auth.isAdmin()).toBe(true)
+    fetch.mockResolvedValueOnce(new Response('[{"email":"friend@example.com","active":true}]'))
+    expect(await auth.listInvites()).toEqual([{ email: 'friend@example.com', active: true }])
+    fetch.mockResolvedValueOnce(new Response('[{"email":"friend@example.com","active":"true"}]'))
+    await expect(auth.listInvites()).rejects.toThrow('invalid response')
+    fetch.mockResolvedValueOnce(new Response('"true"'))
+    await expect(auth.isAdmin()).rejects.toThrow('invalid response')
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await auth.setInvite('  FRIEND@Example.com  ', true)
+    expect(fetch.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({
+      invite_email: 'friend@example.com', invite_active: true,
+    }))
+    for (const call of [() => auth.isAdmin(), () => auth.listInvites(), () => auth.setInvite('friend@example.com', false)]) {
+      fetch.mockResolvedValueOnce(new Response('{"message":"Administrator access required","code":"42501"}', {
+        status: 403, headers: { 'Content-Type': 'application/json' },
+      }))
+      await expect(call()).rejects.toThrow('Administrator access required')
+    }
+  })
   it('verifies the current user online rather than trusting the stored session', async () => {
     const { auth, client } = fixture()
     expect(await auth.account()).toEqual({ id: user.id, email: user.email })

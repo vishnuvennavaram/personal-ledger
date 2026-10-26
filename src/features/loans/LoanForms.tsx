@@ -29,11 +29,11 @@ export function LoanDialog({ title, children, busy, onCancel }: {
   )
 }
 
-export function LoanForm({ loan, onSave, onBusy }: {
-  loan?: Loan; onSave: (input: LoanInput) => Promise<void>; onBusy: (busy: boolean) => void
+export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
+  loan?: Loan; initialDirection?: 'lent' | 'borrowed'; onSave: (input: LoanInput) => Promise<void>; onBusy: (busy: boolean) => void
 }) {
   const [name, setName] = useState(loan?.name ?? '')
-  const [direction, setDirection] = useState<'lent' | 'borrowed'>(loan?.direction ?? 'lent')
+  const [direction, setDirection] = useState<'lent' | 'borrowed'>(loan?.direction ?? initialDirection ?? 'lent')
   const [principal, setPrincipal] = useState(loan ? String(loan.principal_paise / 100) : '')
   const [rate, setRate] = useState(loan ? String(loan.annual_rate_bps / 100) : '')
   const [date, setDate] = useState(loan?.start_date ?? todayLocal())

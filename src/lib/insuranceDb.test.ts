@@ -115,7 +115,7 @@ describe('insurance storage and manually linked expenses', () => {
     expect(await repository.list()).toEqual([])
     expect(await ledger.list()).toEqual([record])
     const current = await openDB(name)
-    expect(current.version).toBe(12)
+    expect(current.version).toBe(14)
     expect(current.objectStoreNames.contains('insurancePolicies')).toBe(true)
     current.close()
   })

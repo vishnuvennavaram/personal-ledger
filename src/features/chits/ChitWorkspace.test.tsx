@@ -41,15 +41,14 @@ describe('Chits workspace', () => {
     expect((await ledgerRepository.list()).every((entry) => entry.type === 'investment')).toBe(true)
   })
 
-  it.each(['2026-10-03', '2026-10-05', '2026-10-06'])('shows the correct payment month on %s', async (date) => {
+  it.each(['2026-10-03', '2026-10-05', '2026-10-06'])('does not duplicate the payment reminder on %s', async (date) => {
     vi.setSystemTime(new Date(`${date}T12:00:00Z`))
     await chitRepository.save(chitInput({
       overrides: [{ month: '2026-10', amount_paise: 900000 }, { month: '2026-11', amount_paise: 800000 }],
     }))
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
-    const summary = await screen.findByRole('region', { name: 'Monthly chit payments' })
-    expect(summary).toHaveTextContent(date.endsWith('06') ? 'Nov - Amount to pay: ₹8K' : 'Oct - Amount to pay: ₹9K')
-    expect(within(summary).getByText(date.endsWith('06') ? '₹8K' : '₹9K').tagName).toBe('STRONG')
+    expect(await screen.findByRole('region', { name: 'Family chit' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Family chit' })).toHaveTextContent(
       date.endsWith('06') ? '3/5 installments' : '2/5 installments',
     )
@@ -76,10 +75,7 @@ describe('Chits workspace', () => {
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Save chit' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const summary = screen.getByRole('region', { name: 'Monthly chit payments' })
-    expect(summary).toHaveTextContent('Nov - Amount to pay: ₹15K')
-    expect(within(summary).queryByRole('textbox')).not.toBeInTheDocument()
-    expect(within(summary).queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
     const myChit = screen.getByRole('region', { name: 'My chit' })
     expect(within(myChit).getByRole('button', { name: 'Close chit' })).toBeEnabled()
     const records = await ledgerRepository.list()
@@ -102,14 +98,14 @@ describe('Chits workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Chits' }))
     await screen.findByRole('region', { name: 'My chit' })
     await user.click(within(screen.getByRole('region', { name: 'My chit' })).getByRole('button', { name: 'Edit chit' }))
-    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,000.00')
+    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,000')
     await user.clear(screen.getByLabelText('EMI 2 (INR)'))
     await user.type(screen.getByLabelText('EMI 2 (INR)'), '10000')
     expect(screen.queryByText('Received payouts')).not.toBeInTheDocument()
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Save chit' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('region', { name: 'Monthly chit payments' })).toHaveTextContent('₹15K')
+    expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
     expect((await chitRepository.list()).find((chit) => chit.name === 'My chit')?.payouts).toEqual([])
   })
 
@@ -121,7 +117,7 @@ describe('Chits workspace', () => {
     render(<App />)
     await user.click(screen.getByRole('button', { name: 'Chits' }))
     await user.click(await screen.findByRole('button', { name: 'Close chit' }))
-    expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000.00')
+    expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000')
     await user.clear(screen.getByLabelText('Charges taken at closure (INR)'))
     await user.type(screen.getByLabelText('Charges taken at closure (INR)'), '2000')
     await user.click(screen.getByRole('button', { name: 'Approve and close chit' }))
@@ -130,7 +126,7 @@ describe('Chits workspace', () => {
     vi.spyOn(chitRepository, 'close').mockRejectedValueOnce(new Error('Storage unavailable'))
     await user.click(screen.getByRole('button', { name: 'Approve and close chit' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
-    expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000.00')
+    expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000')
     expect(screen.getByLabelText('Charges taken at closure (INR)')).toHaveValue('2,000')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await chitRepository.list()).toHaveLength(1)
@@ -153,7 +149,7 @@ describe('Chits workspace', () => {
     const user = userEvent.setup()
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
-    await user.click(screen.getByRole('button', { name: 'Reload chits' }))
+    await user.click(screen.getByRole('button', { name: 'Retry loading' }))
     await user.click(await screen.findByRole('button', { name: 'Add chit' }))
     await user.type(screen.getByLabelText('Chit name'), 'Retry chit')
     fireEvent.change(screen.getByLabelText('Number of months'), { target: { value: '1' } })
@@ -168,17 +164,11 @@ describe('Chits workspace', () => {
     expect((await chitRepository.list())[0].name).toBe('Retry chit')
   })
 
-  it('shows introductory information only when About Chits is opened', async () => {
-    const user = userEvent.setup()
+  it('keeps the chits header compact without a separate About control', async () => {
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
     await screen.findByRole('button', { name: 'Add chit' })
-    const info = screen.getByText('About Chits').closest('details')!
-    expect(info.parentElement).toContainElement(screen.getByRole('heading', { name: 'Chits', level: 1 }))
-    expect(info).not.toHaveAttribute('open')
-    expect(within(info).getByText(/For help reading a chit image/)).not.toBeVisible()
-    await user.click(screen.getByText('About Chits'))
-    expect(info).toHaveAttribute('open')
-    expect(within(info).getByText(/For help reading a chit image/)).toBeVisible()
+    expect(screen.queryByText('About Chits')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
   })
 
   it('requires explicit early-closure approval and removes future projections only after confirmation', async () => {
@@ -198,7 +188,7 @@ describe('Chits workspace', () => {
     await screen.findByText('Chit closed. Payout income saved; chit details and investment history permanently removed.')
     expect(await chitRepository.list()).toEqual([])
     expect(await ledgerRepository.list()).toMatchObject([{ type: 'income', amount_paise: 5000000 }])
-    expect(screen.getByRole('region', { name: 'Monthly chit payments' })).toHaveTextContent('Nov - Amount to pay: ₹0')
+    expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
   })
 
   it('imports chat-extracted rows for review and preserves the table after invalid imports', async () => {
@@ -213,17 +203,17 @@ describe('Chits workspace', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Fill table from pasted rows' }))
     expect(screen.getByLabelText('Month / year 2')).toHaveValue('2027-01')
-    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,500.25')
+    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,500')
     fireEvent.change(screen.getByLabelText('Extracted installment rows'), { target: { value: 'broken input' } })
     await user.click(screen.getByRole('button', { name: 'Fill table from pasted rows' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not imported')
-    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,500.25')
+    expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,500')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Save chit' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const saved = (await chitRepository.list())[0]
     expect(saved.overrides).toEqual([
-      { month: '2026-12', amount_paise: 1000000 }, { month: '2027-01', amount_paise: 950025 },
+      { month: '2026-12', amount_paise: 1000000 }, { month: '2027-01', amount_paise: 950000 },
     ])
     expect(await ledgerRepository.list()).toEqual([])
   })
@@ -247,12 +237,12 @@ describe('Chits workspace', () => {
       })
       expect((await ledgerRepository.list()).every((entry) => entry.type === 'investment')).toBe(true)
       await user.click(screen.getByRole('button', { name: 'Edit chit' }))
-      expect(screen.getByLabelText('Total expected payout before charges (INR)')).toHaveValue('50,000.00')
-      expect(screen.getByLabelText('Expected charges (INR)')).toHaveValue('2,000.00')
+      expect(screen.getByLabelText('Total expected payout before charges (INR)')).toHaveValue('50,000')
+      expect(screen.getByLabelText('Expected charges (INR)')).toHaveValue('2,000')
       await user.click(screen.getByRole('button', { name: 'Cancel' }))
       await user.click(screen.getByRole('button', { name: 'Close chit' }))
-      expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000.00')
-      expect(screen.getByLabelText('Charges taken at closure (INR)')).toHaveValue('2,000.00')
+      expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000')
+      expect(screen.getByLabelText('Charges taken at closure (INR)')).toHaveValue('2,000')
       await user.clear(screen.getByLabelText('Charges taken at closure (INR)'))
       await user.type(screen.getByLabelText('Charges taken at closure (INR)'), '3000')
       await user.click(screen.getByRole('checkbox'))

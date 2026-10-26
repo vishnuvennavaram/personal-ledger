@@ -12,6 +12,10 @@ function authFixture(initial: Account | null = null) {
   let account = initial
   let listener: (userId: string | null) => void = () => {}
   const auth: LedgerAuth = {
+    syncToken: vi.fn(async () => 'test-token'),
+    isAdmin: vi.fn(async () => false),
+    listInvites: vi.fn(async () => []),
+    setInvite: vi.fn(async () => {}),
     account: vi.fn(async () => account),
     isAllowed: vi.fn(async () => true),
     signIn: vi.fn(async () => {}),
@@ -40,7 +44,24 @@ describe('invite-only login gate', () => {
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
     await screen.findByText('Private ledger')
     expect(getLedgerDatabaseName()).toBe(userDatabaseName(alice.id))
-    expect(screen.getByText(/Cloud sync is not built yet/)).toBeInTheDocument()
+    expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
+    expect(await screen.findByRole('dialog', { name: 'Access' })).toHaveTextContent('Records stay in this browser')
+    expect(screen.queryByText('Private ledger')).toBeInTheDocument()
+  })
+
+  it('opens a sync popup and central refresh reloads the ledger view', async () => {
+    const { auth } = authFixture(alice)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<AuthGate auth={auth}><input aria-label="Draft" defaultValue="initial" /></AuthGate>)
+    await screen.findByLabelText('Draft')
+    await userEvent.click(screen.getByRole('button', { name: 'Open sync controls' }))
+    expect(await screen.findByRole('dialog', { name: 'Sync' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Close sync controls' }))
+    await userEvent.clear(screen.getByLabelText('Draft'))
+    await userEvent.type(screen.getByLabelText('Draft'), 'unsaved')
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh ledger' }))
+    expect(screen.getByLabelText('Draft')).toHaveValue('initial')
   })
 
   it('denies uninvited users and locks on RPC/network failure with a retry action', async () => {

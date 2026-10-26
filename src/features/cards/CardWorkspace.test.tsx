@@ -116,7 +116,7 @@ describe('credit cards workflow', () => {
     render(<CardWorkspace onChanged={() => {}} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable')
     expect(screen.getByRole('button', { name: 'Add card' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Reload cards' }))
+    await user.click(screen.getByRole('button', { name: 'Retry loading' }))
     await screen.findByText('No cards yet. Add a card nickname to get started.')
   })
 })

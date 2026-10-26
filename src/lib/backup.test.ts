@@ -25,7 +25,7 @@ afterEach(async () => {
 describe('full ledger backup', () => {
   it('restores all records and attachments, then skips identical duplicates', async () => {
     const transaction = await createLedgerRepository(sourceName).add(exampleInput)
-    const database = await openDB(sourceName, 12)
+    const database = await openDB(sourceName)
     const file = new Blob(['agreement contents'], { type: 'application/pdf' })
     const loan = exampleLoan()
     await Promise.all([
@@ -40,7 +40,7 @@ describe('full ledger backup', () => {
     const backup = JSON.parse(await (await sourceBackup.export()).text()) as unknown
     expect(await targetBackup.restore(backup)).toEqual({ added: 3, skipped: 0 })
     expect(await createLedgerRepository(targetName).list()).toEqual([transaction])
-    const restoredDb = await openDB(targetName, 12)
+    const restoredDb = await openDB(targetName)
     const restoredDocument = await restoredDb.get('loanDocuments', 'document-1')
     if (!restoredDocument) throw new Error('Expected restored loan attachment.')
     expect(restoredDocument.file.type).toBe('application/pdf')
@@ -62,7 +62,7 @@ describe('full ledger backup', () => {
     }
     backup.stores.transactions[0].amount_paise = 0
 
-    await expect(targetBackup.restore(backup)).rejects.toThrow('positive, safe integer')
+    await expect(targetBackup.restore(backup)).rejects.toThrow('Amount must be positive')
     expect(await createLedgerRepository(targetName).list()).toEqual([])
   })
 
@@ -75,7 +75,7 @@ describe('full ledger backup', () => {
     }
 
     await createLedgerRepository(targetName).list()
-    const targetDb = await openDB(targetName, 12)
+    const targetDb = await openDB(targetName)
     try {
       await targetDb.put('transactions', { ...first, description: 'Different saved value' })
     } finally {

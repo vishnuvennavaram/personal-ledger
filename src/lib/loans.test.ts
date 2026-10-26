@@ -3,14 +3,15 @@ import { calculateLoan, cashFlowByMonth, commitmentStatus, parseRate, parseWhole
 import { exampleLoan, exampleLoanInput, payment } from '../test/loanFixtures'
 
 describe('loan entry validation', () => {
-  it('accepts whole rupees, zero interest, and optional grouping', () => {
+  it('accepts grouped amounts and rounds decimal input to whole rupees', () => {
     expect(parseWholeRupees('50000')).toBe(5000000)
+    expect(parseWholeRupees('65,000.50')).toBe(6500100)
     expect(parseRate('0')).toBe(0)
     expect(parseRate('12.25')).toBe(1225)
     expect(validateLoan(exampleLoanInput({ platform: ' ', annual_rate_bps: 0 })).platform).toBe('Personal')
   })
-  it.each(['0', '-1', '1.50', '1.00', '1,000', '1e3', '', '90071992547410'])(
-    'rejects non-whole or unsafe amount %s', (value) => expect(() => parseWholeRupees(value)).toThrow(),
+  it.each(['0', '-1', '1e3', '', '90071992547410'])(
+    'rejects non-positive or unsafe amount %s', (value) => expect(() => parseWholeRupees(value)).toThrow(),
   )
   it.each(['-1', '', 'Infinity', '1e2', '1000.01', '1.001'])(
     'rejects invalid annual rate %s', (value) => expect(() => parseRate(value)).toThrow(),

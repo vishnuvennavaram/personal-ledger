@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { DATABASE_NAME, ledgerRepository } from './lib/db'
+import type { Account, LedgerAuth } from './lib/auth'
 import { exampleInput } from './test/fixtures'
 import { todayLocal } from './lib/ledger'
 
@@ -12,6 +13,7 @@ afterEach(async () => { await deleteDB(DATABASE_NAME) })
 
 async function openForm() {
   const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Transactions' }))
   await screen.findByText('A fresh start for your finances')
   await user.click(screen.getByRole('button', { name: 'Add transaction' }))
   await user.type(screen.getByLabelText('Amount (INR)'), '125.50')
@@ -29,42 +31,48 @@ describe('ledger interface', () => {
     ])
   })
 
-  it('keeps an accessible icon-only reload beside every main heading', async () => {
+  it('places Admin beside Transactions and keeps hard reset server-authorized', async () => {
+    const account: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' }
+    const auth: LedgerAuth = {
+      syncToken: vi.fn(async () => 'test-token'),
+      isAdmin: vi.fn(async () => true),
+      listInvites: vi.fn(async () => []),
+      setInvite: vi.fn(async () => {}),
+      account: vi.fn(async () => account),
+      isAllowed: vi.fn(async () => true),
+      signIn: vi.fn(async () => {}),
+      signOut: vi.fn(async () => {}),
+      subscribe: vi.fn(() => () => {}),
+    }
+    const user = userEvent.setup()
+    render(<App auth={auth} account={account} />)
+    const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
+    expect(within(navigation).getAllByRole('button').slice(-2).map((button) => button.textContent))
+      .toEqual(['Transactions', 'Admin'])
+    await user.click(within(navigation).getByRole('button', { name: 'Admin' }))
+    expect(await screen.findByRole('button', { name: 'Manage member access' })).toBeInTheDocument()
+    expect(screen.getByText(/Hard reset of another user's data is unavailable here/)).toBeInTheDocument()
+  })
+
+  it('opens Monthly Outlook by default and keeps refresh controls out of section headers', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const pages = [
-      ['Transactions', 'Reload ledger'],
-      ['Monthly Outlook', 'Reload outlook'],
-      ['P2P', 'Reload loans'],
-      ['Credit Cards', 'Reload cards'],
-      ['SIP', 'Reload SIP'],
-      ['Chits', 'Reload chits'],
-      ['Insurance', 'Reload insurance'],
-      ['Loans', 'Reload home loan'],
-    ]
-    for (const [page, label] of pages) {
+    expect(await screen.findByRole('heading', { name: 'Monthly Outlook' })).toBeInTheDocument()
+    const pages = ['Transactions', 'Monthly Outlook', 'P2P', 'Credit Cards', 'SIP', 'Chits', 'Insurance', 'Loans']
+    for (const page of pages) {
       await user.click(screen.getByRole('button', { name: page }))
-      const reload = screen.getByRole('button', { name: label })
-      expect(reload).toHaveAttribute('title', label)
-      expect(reload.textContent).toBe('')
-      expect(reload.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
-      expect(reload.parentElement).toHaveClass('page-heading')
-      expect(within(reload.parentElement!).getByRole('heading')).toBeInTheDocument()
-      if (page === 'Insurance') {
-        expect(screen.getAllByRole('region', { name: 'Reminders' })).toHaveLength(1)
-      } else {
-        expect(screen.queryByRole('region', { name: 'Reminders' })).not.toBeInTheDocument()
-      }
-      await waitFor(() => expect(reload).toBeEnabled())
-      await user.click(reload)
-      await waitFor(() => expect(reload).toBeEnabled())
+      expect(screen.queryByRole('button', { name: /^Reload/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
     }
+    expect(screen.getByRole('button', { name: 'Refresh loans' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Reminders' })).not.toBeInTheDocument()
   })
 
   it('saves Other when the optional category is left untouched', async () => {
     render(<App />)
-    await screen.findByText('A fresh start for your finances')
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await screen.findByText('A fresh start for your finances')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     const category = screen.getByRole('combobox', { name: 'Category (optional)' })
     expect(category).toHaveValue('Other')
@@ -80,6 +88,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, category: 'Salary', transaction_date: todayLocal() })
     render(<App />)
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
     const category = screen.getByRole('combobox', { name: 'Category (optional)' })
     expect(category).toHaveValue('Salary')
@@ -94,6 +103,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, category: 'My custom category', transaction_date: todayLocal() })
     render(<App />)
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
     expect(screen.getByRole('combobox', { name: 'Category (optional)' })).toHaveValue('My custom category')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -110,14 +120,15 @@ describe('ledger interface', () => {
     firstRender.unmount()
 
     render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByRole('button', { name: 'Edit Groceries' })
-    expect(screen.getByText('-\u20b9125.50')).toBeInTheDocument()
+    expect(screen.getByText('-\u20b9126.00')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Edit Groceries' }))
     await user.clear(screen.getByLabelText('Amount (INR)'))
     await user.type(screen.getByLabelText('Amount (INR)'), '100.01')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(screen.getByText('-\u20b9100.01')).toBeInTheDocument())
-    expect((await ledgerRepository.list())[0].amount_paise).toBe(10001)
+    await waitFor(() => expect(screen.getByText('-\u20b9100.00')).toBeInTheDocument())
+    expect((await ledgerRepository.list())[0].amount_paise).toBe(10000)
 
     await user.click(screen.getByRole('button', { name: 'Delete Groceries' }))
     const confirmation = screen.getByRole('dialog', { name: 'Delete this transaction?' })
@@ -133,7 +144,7 @@ describe('ledger interface', () => {
     render(<App />)
     const user = await openForm()
     await user.clear(screen.getByLabelText('Amount (INR)'))
-    await user.type(screen.getByLabelText('Amount (INR)'), '1.001')
+    await user.type(screen.getByLabelText('Amount (INR)'), 'invalid')
     await user.click(screen.getByRole('button', { name: 'Save transaction' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not saved')
     expect(await ledgerRepository.list()).toEqual([])
@@ -150,10 +161,12 @@ describe('ledger interface', () => {
   })
 
   it('reports load failures, blocks entry, and supports retry', async () => {
-    vi.spyOn(ledgerRepository, 'list').mockRejectedValueOnce(new Error('IndexedDB is unavailable'))
+    const list = vi.spyOn(ledgerRepository, 'list').mockRejectedValue(new Error('IndexedDB is unavailable'))
     render(<App />)
+    await userEvent.click(screen.getByRole('button', { name: 'Transactions' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('IndexedDB is unavailable')
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeDisabled()
+    list.mockResolvedValue([])
     await userEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
     await screen.findByText('A fresh start for your finances')
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeEnabled()
@@ -163,6 +176,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, transaction_date: todayLocal() })
     vi.spyOn(ledgerRepository, 'remove').mockRejectedValueOnce(new Error('Device storage error'))
     render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Groceries' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not deleted')
@@ -173,6 +187,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, transaction_date: todayLocal() })
     await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary', amount_paise: 1000000, transaction_date: todayLocal() })
     render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByRole('button', { name: 'Edit Salary' })
     expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument()
@@ -193,6 +208,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, description: 'September', transaction_date: '2026-09-01' })
     await ledgerRepository.add({ ...exampleInput, description: 'October', transaction_date: '2026-10-31' })
     render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByRole('button', { name: 'Edit August' })
     const toggle = screen.getByRole('button', { name: 'Filter transactions' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -231,45 +247,43 @@ describe('ledger interface', () => {
     onlineGetter.mockRestore()
   })
 
-  it('resets transaction filters on refresh without deleting records and protects open drafts', async () => {
+  it('preserves transaction filters while navigating and keeps saved records', async () => {
     await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary' })
     await ledgerRepository.add(exampleInput)
     render(<App />)
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByRole('button', { name: 'Edit Groceries' })
     await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
     await user.selectOptions(screen.getByLabelText('Filter by type'), 'expense')
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Reload ledger' }))
-    await screen.findByRole('button', { name: 'Edit Salary' })
-    expect(screen.getByRole('button', { name: 'Filter transactions' })).toHaveAttribute('aria-expanded', 'false')
+    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
+    await user.click(screen.getByRole('button', { name: 'Transactions' }))
+    expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
-    expect(screen.getByLabelText('Filter by type')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.getByRole('button', { name: 'Edit Salary' })).toBeInTheDocument()
     expect(await ledgerRepository.list()).toHaveLength(2)
-    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
-    await user.type(screen.getByLabelText('Description'), 'Unsaved draft')
-    expect(screen.getByRole('button', { name: 'Reload ledger' })).toBeDisabled()
-    expect(screen.getByLabelText('Description')).toHaveValue('Unsaved draft')
   })
 
-  it('restores P2P filters and loan-type selection to their initial views on refresh', async () => {
+  it('resets P2P filters and loan type when navigating back to each section', async () => {
     render(<App />)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'P2P' }))
-    await screen.findByLabelText('Filter loan direction')
-    await user.selectOptions(screen.getByLabelText('Filter loan direction'), 'borrowed')
+    await screen.findByLabelText('Calculate loans as of')
+    await user.click(screen.getByRole('button', { name: 'Borrowed' }))
     fireEvent.change(screen.getByLabelText('Calculate loans as of'), { target: { value: '2025-01-01' } })
-    await user.click(screen.getByRole('button', { name: 'Projections' }))
-    await user.click(screen.getByRole('button', { name: 'Reload loans' }))
-    await screen.findByLabelText('Filter loan direction')
-    expect(screen.getByLabelText('Filter loan direction')).toHaveValue('')
-    expect(screen.getByLabelText('Calculate loans as of')).toHaveValue(todayLocal())
+    await user.click(screen.getByRole('button', { name: 'Projections of Lent' }))
+    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
+    await user.click(screen.getByRole('button', { name: 'P2P' }))
+    expect(screen.getByRole('button', { name: 'Lent' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Projections of Lent' })).toHaveAttribute('aria-pressed', 'false')
+    expect(await screen.findByLabelText('Calculate loans as of')).toHaveValue(todayLocal())
 
     await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
     await user.click(screen.getByRole('button', { name: /^Personal loan$/ }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload personal loan' })).toBeEnabled())
-    await user.click(screen.getByRole('button', { name: 'Reload personal loan' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await user.click(screen.getByRole('button', { name: 'Refresh loans' }))
     expect(screen.getByRole('button', { name: /^Home loan$/ })).toHaveAttribute('aria-pressed', 'true')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload home loan' })).toBeEnabled())
   })
 })

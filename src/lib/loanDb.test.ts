@@ -31,7 +31,7 @@ describe('loan persistence and safe schema upgrade', () => {
     expect(await repository.list()).toEqual([])
     expect(await createLedgerRepository(name).list()).toEqual([record])
     const current = await openDB(name)
-    expect(current.version).toBe(12)
+    expect(current.version).toBe(14)
     expect(current.objectStoreNames.contains('equityContributions')).toBe(true)
     expect(current.objectStoreNames.contains('equityPortfolio')).toBe(true)
     expect(await current.getAllFromIndex('transactions', 'transaction_date')).toEqual([record])

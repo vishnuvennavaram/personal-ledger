@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Account, LedgerAuth } from '../lib/auth'
 import { errorMessage } from '../lib/errors'
 import { setLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import './auth.css'
+import { CloudSync } from './CloudSync'
 
 type Access =
   | { status: 'checking' }
@@ -15,7 +16,7 @@ type Access =
 
 interface AuthGateProps {
   auth: LedgerAuth
-  children: ReactNode
+  children: ReactNode | ((account: Account) => ReactNode)
 }
 
 export function AuthGate({ auth, children }: AuthGateProps) {
@@ -24,6 +25,25 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const pageUserId = useRef<string | null>(null)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [ledgerVersion, setLedgerVersion] = useState(0)
+  const syncApplied = useCallback(() => setLedgerVersion((value) => value + 1), [])
+  const [accessOpen, setAccessOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const accessDialog = useRef<HTMLDialogElement>(null)
+  const syncDialog = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = accessDialog.current
+    if (accessOpen && dialog && !dialog.open) dialog.showModal()
+    else if (!accessOpen && dialog?.open) dialog.close()
+  }, [accessOpen])
+
+  useEffect(() => {
+    const dialog = syncDialog.current
+    if (syncOpen && dialog && !dialog.open) dialog.showModal()
+    else if (!syncOpen && dialog?.open) dialog.close()
+  }, [syncOpen])
 
   useEffect(() => {
     let disposed = false
@@ -122,7 +142,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   }
 
   async function signOut() {
-    if (!window.confirm('Sign out? Unsaved form changes will be discarded. Saved records stay on this browser and are not synced to the cloud yet.')) return
+    if (!window.confirm('Sign out? Unsaved form changes will be discarded. Unsent saved records stay on this browser until you sync this account again.')) return
     window.dispatchEvent(new Event('ledger-lock'))
     setBusy(true)
     setActionError('')
@@ -136,14 +156,70 @@ export function AuthGate({ auth, children }: AuthGateProps) {
     }
   }
 
+  function refreshLedger() {
+    if (!window.confirm('Refresh the ledger from this browser? Any open form or sync review will be discarded.')) return
+    setAccessOpen(false)
+    setSyncOpen(false)
+    setLedgerVersion((value) => value + 1)
+  }
+
   if (access.status === 'allowed') {
     return (
       <>
-        <div className="account-bar">
-          <span>{access.account.email}<small>Account-specific local records. Cloud sync is not built yet.</small></span>
-          <button className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
+        <header className="account-bar">
+          <a className="account-brand" href="./" aria-label="Personal Ledger home">
+            <img src="/ledger.svg" width="38" height="38" alt="" />
+            <strong>Personal Ledger</strong>
+          </a>
+          <span className="account-email">{access.account.email}</span>
+          <div className="account-actions">
+            <button className="secondary account-icon-button" aria-label="Open access controls" title="Access"
+              onClick={() => setAccessOpen(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 8h5m-2.5-2.5v5" /></svg>
+              <span>Access</span>
+            </button>
+            <button className="secondary account-icon-button" aria-label="Open sync controls" title="Sync"
+              onClick={() => setSyncOpen(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
+              <span>Sync</span>
+            </button>
+            <button className="secondary account-icon-button" aria-label="Refresh ledger" title="Refresh ledger"
+              onClick={refreshLedger}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
+              <span>Refresh</span>
+            </button>
+            <button className="secondary account-icon-button" aria-label="Sign out" title="Sign out"
+              disabled={busy} onClick={() => void signOut()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></svg>
+              <span>Sign out</span>
+            </button>
+          </div>
+        </header>
+        <dialog ref={accessDialog} className="account-dialog" aria-labelledby="access-dialog-title"
+          onCancel={(event) => { event.preventDefault(); setAccessOpen(false) }}
+          onClose={() => setAccessOpen(false)}>
+          <div className="account-dialog-heading">
+            <h2 id="access-dialog-title">Access</h2>
+            <button className="text-button" aria-label="Close access controls" onClick={() => setAccessOpen(false)}>Close</button>
+          </div>
+          <p>Signed in as <strong>{access.account.email}</strong>. Records stay in this browser until you explicitly complete manual cloud-sync setup.</p>
+          <p className="account-private-note">This is a browser-local ledger, separate for each account. Anyone with access to this browser profile can view it. Keep a full backup somewhere separate from this device.</p>
+        </dialog>
+        <dialog ref={syncDialog} className="account-dialog account-sync-dialog" aria-labelledby="sync-dialog-title"
+          onCancel={(event) => { event.preventDefault(); setSyncOpen(false) }}
+          onClose={() => setSyncOpen(false)}>
+          <div className="account-dialog-heading">
+            <h2 id="sync-dialog-title">Sync</h2>
+            <button className="text-button" aria-label="Close sync controls" onClick={() => setSyncOpen(false)}>Close</button>
+          </div>
+          <CloudSync auth={auth} account={access.account} onBusy={setSyncBusy} onApplied={syncApplied} />
+        </dialog>
+        {syncBusy && <p className="account-sync-lock" role="status">Ledger temporarily locked while first-sync setup or synchronization completes.</p>}
+        <div key={access.account.id}>
+          {syncBusy ? null : <div key={ledgerVersion}>
+            {typeof children === 'function' ? children(access.account) : children}
+          </div>}
         </div>
-        <div key={access.account.id}>{children}</div>
       </>
     )
   }
@@ -170,7 +246,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
           </>}
         {access.status !== 'checking' && <button className="text-button" disabled={busy} onClick={() => void signOut()}>Sign out / change account</button>}
         {actionError && <p className="error" role="alert">{actionError}</p>}
-        <p className="auth-note">An internet connection is required to verify access when opening the app. Financial records remain in this browser, separate for each account; they do not sync between devices yet. Existing pre-login dummy data is left untouched.</p>
+        <p className="auth-note">An internet connection is required to verify access when opening the app. Financial records are saved in this browser, separate for each account. Optional manual cloud sync requires explicit setup and confirmation. Existing pre-login dummy data is left untouched.</p>
       </section>
     </main>
   )

@@ -9,12 +9,12 @@ import {
   calculateLongestSIPStreak,
   calculatePortfolioEstimate,
   contributionDefaults,
+  MAX_SIP_AMOUNT_PAISE,
   recentContributionDetailCutoff,
 } from '../../lib/equitySip'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
-import { ReloadButton } from '../../components/ReloadButton'
 import { LoanDialog } from '../loans/LoanForms'
 import './equity.css'
 
@@ -26,11 +26,10 @@ interface Props {
   onTransactionsChanged: () => void
 }
 
-function optionalAmount(value: string, allowZero = false): number | null {
+function optionalAmount(value: string, options: { allowZero?: boolean; maxRupees?: number } = {}): number | null {
   const trimmed = value.trim()
   if (!trimmed) return null
-  if (allowZero && /^0(?:\.0{1,2})?$/.test(trimmed)) return 0
-  return parseAmount(trimmed)
+  return parseAmount(trimmed, options)
 }
 
 export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
@@ -130,7 +129,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     try {
       const allocations = Object.entries(recordAmounts)
         .filter(([, amount]) => amount.trim() !== '')
-        .map(([fundId, amount]) => ({ fundId, amount_paise: parseAmount(amount) }))
+        .map(([fundId, amount]) => ({ fundId, amount_paise: parseAmount(amount, { maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }) }))
       const saved = await equitySipRepository.saveContribution({ allocations, date: contributionDate }, editing ?? undefined)
       onTransactionsChanged()
       setContributions((current) => [...current.filter((item) => item.id !== saved.id), saved]
@@ -155,11 +154,11 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
       const funds: EquityFund[] = fundDrafts.map((fund) => ({
         id: fund.id,
         name: fund.name.trim(),
-        monthly_amount_paise: optionalAmount(fund.monthlyAmount),
+        monthly_amount_paise: optionalAmount(fund.monthlyAmount, { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
         annual_growth_percent: portfolio?.funds.find((saved) => saved.id === fund.id)?.annual_growth_percent ?? 0,
       }))
       const saved = await equitySipRepository.savePortfolio({
-        current_value_paise: optionalAmount(currentValue, true),
+        current_value_paise: optionalAmount(currentValue, { allowZero: true }),
         valuation_date: valuationDate || null,
         annual_growth_percent: portfolio?.annual_growth_percent ?? 0,
         funds,
@@ -222,7 +221,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
         const draft = projectionFundDrafts.find((item) => item.id === fund.id)
         return {
           ...fund,
-          monthly_amount_paise: optionalAmount(draft?.monthlyAmount ?? ''),
+          monthly_amount_paise: optionalAmount(draft?.monthlyAmount ?? '', { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
           annual_growth_percent: Number(draft?.growthRate ?? fund.annual_growth_percent ?? 0),
         }
       })
@@ -294,17 +293,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     <section className="equity-workspace" aria-labelledby="equity-title">
       <div className="welcome">
         <div className="page-heading-content">
-          <div className="page-heading"><h1 id="equity-title">SIP</h1>
-            <ReloadButton label="Reload SIP" disabled={loading || busy || dialog !== null || showProjectionAssumptions}
-              onClick={() => {
-                setViewMode('portfolio')
-                setNotice('')
-                setError('')
-                setLoading(true)
-                setLoadError('')
-                void load()
-              }} />
-          </div>
+          <div className="page-heading"><h1 id="equity-title">SIP</h1></div>
           <p>Track your portfolio, fund-wise SIP plans, and actual contributions.</p>
         </div>
       </div>
@@ -347,6 +336,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
                         value={draft.monthlyAmount} disabled={busy} placeholder="No regular SIP"
                         onChange={(event) => setProjectionFundDrafts((current) => current.map((item) =>
                           item.id === draft.id ? { ...item, monthlyAmount: event.target.value } : item))} />
+                      <small className="loan-muted">₹0 to ₹5,00,000</small>
                     </div>
                     <div>
                       <label htmlFor={`projection-growth-${draft.id}`}>Annual growth (%)</label>
@@ -494,6 +484,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
                       onChange={(event) => setFundDrafts((current) => current.map((item) =>
                         item.id === fund.id ? { ...item, monthlyAmount: event.target.value } : item))}
                       placeholder="No regular SIP" />
+                    <small className="loan-muted">Optional; ₹0 to ₹5,00,000</small>
                   </div>
                   {portfolio?.funds.some((item) => item.id === fund.id) && <button className="equity-icon-button danger" type="button"
                     aria-label={`Delete fund ${fund.name}`} title="Delete fund" disabled={busy} onClick={() => setFundToDelete(fund.id)}>
@@ -528,6 +519,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
             <input id="equity-contribution-date" type="date" min="1000-01-01" max={todayLocal()}
               value={contributionDate} onChange={(event) => setContributionDate(event.target.value)} required />
             <p className="loan-muted">Amounts are prefilled from each fund’s last recorded contribution; first-time funds use their planned SIP amount.</p>
+            <p className="loan-muted">Contributions are rounded to whole rupees and capped at ₹5,00,000 per fund.</p>
             <div className="equity-record-funds">
               {portfolio?.funds.filter((fund) => recordAmounts[fund.id] !== undefined).map((fund) => (
                 <div className="equity-record-fund" key={fund.id}>

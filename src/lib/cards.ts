@@ -1,6 +1,14 @@
 import type { CardPayment } from '../types/card'
 import { isValidDate } from './ledger'
 
+export const MAX_CARD_PAYMENT_PAISE = 50_000_000
+
+export function validateCardPaymentAmount(amountPaise: number): void {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 0 || amountPaise > MAX_CARD_PAYMENT_PAISE) {
+    throw new Error('Credit-card payment must be between ₹0 and ₹5,00,000.')
+  }
+}
+
 export function cardMonthLabel(month: string) {
   return new Intl.DateTimeFormat('en', { month: 'short', year: '2-digit', timeZone: 'UTC' })
     .format(new Date(`${month}-01T00:00:00Z`)).replace(' ', '-')

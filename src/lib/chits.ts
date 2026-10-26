@@ -26,7 +26,7 @@ export function chitMonths(start: string, count: number): string[] {
 }
 
 export function parseChitAmount(value: string): number {
-  return /^0(?:\.0{1,2})?$/.test(value.trim()) ? 0 : parseAmount(value)
+  return parseAmount(value, { allowZero: true })
 }
 
 export function parseChitRows(text: string, count: number): { month: string; amount: string }[] {
@@ -38,10 +38,10 @@ export function parseChitRows(text: string, count: number): { month: string; amo
       throw new Error(`Row ${index + 1}: use YYYY-MM | amount in rupees, without headers.`)
     }
     const amount = cells[1]
-    if (amount.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/.test(amount)) {
+    if (amount.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/.test(amount)) {
       throw new Error(`Row ${index + 1}: use valid Indian or international comma grouping.`)
     }
-    return { month: cells[0], amount: amountForInput(parseChitAmount(amount.replaceAll(',', ''))) }
+    return { month: cells[0], amount: amountForInput(parseChitAmount(amount)) }
   })
   const months = chitMonths(rows[0].month, count)
   if (rows.some((row, index) => row.month !== months[index])) {

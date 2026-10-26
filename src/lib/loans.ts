@@ -3,7 +3,7 @@ import { isValidDate, todayLocal } from './ledger'
 import { parseAmount } from './money'
 
 export function parseWholeRupees(value: string): number {
-  if (!/^\d+$/.test(value.trim())) throw new Error('Enter a positive whole-rupee amount, without decimals or commas.')
+  if (!value.trim()) throw new Error('Enter a positive rupee amount.')
   return parseAmount(value)
 }
 

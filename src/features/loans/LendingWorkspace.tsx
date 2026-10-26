@@ -13,7 +13,6 @@ import { LoanBalanceSummary } from './LoanBalanceSummary'
 import { LoanProjections } from './LoanProjections'
 import './loans.css'
 import { InfoDisclosure } from '../../components/InfoDisclosure'
-import { ReloadButton } from '../../components/ReloadButton'
 
 type Editor =
   | { kind: 'terms'; loan?: Loan }
@@ -35,7 +34,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
   const [asOf, setAsOf] = useState(todayLocal())
   const [selectedId, setSelectedId] = useState('')
   const [overall, setOverall] = useState(false)
-  const [direction, setDirection] = useState('')
+  const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent')
   const [projections, setProjections] = useState(false)
 
   const load = useCallback(() => loanRepository.list().then(setLoans, (reason: unknown) => {
@@ -45,7 +44,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     setAsOf(todayLocal())
     setSelectedId('')
     setOverall(false)
-    setDirection('')
+    setDirection('lent')
     setProjections(false)
     setNotice('')
     setActionError('')
@@ -64,6 +63,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     const saved = await loanRepository.save(input, editor?.loan)
     onTransactionsChanged?.()
     setLoans((current) => [...current.filter((item) => item.id !== saved.id), saved])
+    setDirection(saved.direction)
     setSelectedId(saved.id)
     setOverall(false)
     setNotice('Loan history saved to this browser.')
@@ -97,20 +97,18 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     setActionError('')
     setEditor(next)
   }
-  const filtered = loans.filter((loan) => !direction || loan.direction === direction)
+  const filtered = loans.filter((loan) => loan.direction === direction)
   const selected = overall ? undefined : filtered.find((loan) => loan.id === selectedId) ?? filtered[0]
   const balances = filtered.map((loan) => ({ loan, balance: calculateLoan(loan, asOf) }))
-  const lent = balances.filter((item) => item.loan.direction === 'lent').reduce((total, item) => total + item.balance.principal, 0n)
-  const pendingInterest = balances.filter((item) => item.loan.direction === 'lent').reduce((total, item) => total + item.balance.interest, 0n)
+  const principal = balances.reduce((total, item) => total + item.balance.principal, 0n)
+  const pendingInterest = balances.reduce((total, item) => total + item.balance.interest, 0n)
   const selectedBalance = selected ? calculateLoan(selected, asOf) : undefined
 
   return (
     <section aria-labelledby="lending-title" className="lending-workspace">
       <div className="welcome">
         <div className="p2p-heading page-heading-content">
-          <div className="page-heading"><h1 id="lending-title">P2P</h1>
-            <ReloadButton label="Reload loans" disabled={loading || busy || editor !== null} onClick={reload} />
-          </div>
+          <div className="page-heading"><h1 id="lending-title">P2P</h1></div>
           <InfoDisclosure className="compact-info">
             <summary>About P2P</summary>
             <div className="info-content"><p>Personal loans with friends, family, and people you know.</p></div>
@@ -129,26 +127,29 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
             </div>
           </InfoDisclosure>
         </div>
-        <div className="loan-actions">
-          <button className="secondary projection-toggle" aria-pressed={!projections}
-            onClick={() => setProjections(false)}>Loans</button>
+        <div className="loan-actions p2p-section-tabs" role="group" aria-label="P2P sections">
+          <button className="secondary projection-toggle" aria-pressed={!projections && direction === 'lent'}
+            onClick={() => { setProjections(false); setDirection('lent'); setOverall(false); setSelectedId('') }}>Lent</button>
+          <button className="secondary projection-toggle" aria-pressed={!projections && direction === 'borrowed'}
+            onClick={() => { setProjections(false); setDirection('borrowed'); setOverall(false); setSelectedId('') }}>Borrowed</button>
           <button className="secondary projection-toggle" aria-pressed={projections} disabled={loading || !!storageError}
-            onClick={() => setProjections(true)}>Projections</button>
+            onClick={() => { setDirection('lent'); setProjections(true) }}>Projections of Lent</button>
         </div>
       </div>
       {notice && <p className="notice" role="status">{notice}</p>}
       {storageError && <p className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loans</button></p>}
       {loading ? <p role="status">Opening loans...</p> : !storageError && (
-        projections ? <LoanProjections loans={loans} /> : <>
+        projections ? <LoanProjections loans={loans.filter((loan) => loan.direction === 'lent')} /> : <>
           <section className="loan-groups card" aria-labelledby="personal-loans-title">
             <div className="section-heading">
-              <h2 id="personal-loans-title">Your personal loans</h2>
+              <h2 id="personal-loans-title">{direction === 'lent' ? 'Money lent' : 'Money borrowed'}</h2>
               <button className="primary" onClick={() => open({ kind: 'terms' })}>Add loan</button>
             </div>
-            {!balances.length && <p className="loan-muted">{loans.length ? 'No matching loans. Change the filters.' : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
+            {!balances.length && <p className="loan-muted">{loans.length ? `No ${direction === 'lent' ? 'lent' : 'borrowed'} loans yet.` : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
             <div className="loan-select-list">
               <button className={`loan-select ${overall || !selected ? 'selected' : ''}`} aria-pressed={overall || !selected}
-                onClick={() => setOverall(true)}><strong>Overall</strong><span>Money owed to you and interest</span></button>
+                onClick={() => setOverall(true)}><strong>Total {direction === 'lent' ? 'lent' : 'borrowed'}</strong>
+                <span>Principal and accrued interest</span></button>
               {balances.map(({ loan, balance }) => (
               <button key={loan.id} className={`loan-select ${selected?.id === loan.id ? 'selected' : ''}`} aria-pressed={selected?.id === loan.id}
                 onClick={() => { setSelectedId(loan.id); setOverall(false) }}>
@@ -162,13 +163,8 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
               <input aria-label="Calculate loans as of" type="date" min="1000-01-01" max="9999-12-31" value={asOf}
                 onChange={(event) => { if (isValidDate(event.target.value)) setAsOf(event.target.value) }} />
             </label>
-            <label>Direction
-              <select aria-label="Filter loan direction" value={direction} onChange={(event) => setDirection(event.target.value)}>
-                <option value="">All</option><option value="lent">Lent</option><option value="borrowed">Borrow</option>
-              </select>
-            </label>
           </div>
-          <p className="loan-muted">Loan cards, details, totals, and chart follow the direction filter and calculation date. Actual payments after that date are excluded.</p>
+          <p className="loan-muted">Loan cards, details, and totals follow this section and calculation date. Actual payments after that date are excluded.</p>
           {selected && selectedBalance && (
             <section className="card loan-detail" aria-labelledby="loan-detail-title">
               <div className="section-heading">
@@ -197,8 +193,8 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
             </section>
           )}
           {!selected && <section className="card loan-detail" aria-label="P2P totals">
-            <LoanBalanceSummary principal={lent} interest={pendingInterest} asOf={asOf} />
-            <p className="loan-muted">These totals include money lent only. Borrow records are available individually and are not deducted from money owed to you.</p>
+            <LoanBalanceSummary principal={principal} interest={pendingInterest} asOf={asOf} />
+            <p className="loan-muted">These totals include {direction === 'lent' ? 'money you lent' : 'money you borrowed'} only.</p>
           </section>}
           {selected && <LoanDocuments key={selected.id} loanId={selected.id} />}
           <LoanCashFlow loans={selected ? [selected] : filtered.filter((loan) => loan.direction === 'lent')} asOf={asOf} />
@@ -209,7 +205,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
       {editor && (
         <LoanDialog busy={busy} onCancel={() => setEditor(null)} title={editor.kind === 'terms' ? editor.loan ? 'Edit loan' : 'New loan'
           : editor.kind === 'remove' ? 'Remove saved record?' : 'Record repayment'}>
-          {editor.kind === 'terms' && <LoanForm loan={editor.loan} onSave={save} onBusy={setBusy} />}
+          {editor.kind === 'terms' && <LoanForm loan={editor.loan} initialDirection={direction} onSave={save} onBusy={setBusy} />}
           {editor.kind === 'payment' && <LoanEntryForm loan={editor.loan} kind="payment"
             entry={editor.loan.payments.find((item) => item.id === editor.entryId)} onSave={save} onBusy={setBusy} />}
           {editor.kind === 'remove' && <>

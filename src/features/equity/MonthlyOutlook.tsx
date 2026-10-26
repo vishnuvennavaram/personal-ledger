@@ -3,12 +3,11 @@ import { cardRepository, chitRepository, equitySipRepository, homeLoanRepository
 import { errorMessage } from '../../lib/errors'
 import { defaultOutlookMonth, monthlyOutlookTrends, selectedMonthOutlook } from '../../lib/monthlyOutlook'
 import type { OutlookData } from '../../lib/monthlyOutlook'
-import { todayLocal } from '../../lib/ledger'
+import { formatDate, todayLocal } from '../../lib/ledger'
 import { formatMoney } from '../../lib/money'
 import { calculateHomeLoan } from '../../lib/homeLoan'
-import { ReloadButton } from '../../components/ReloadButton'
 import { chitSchedule } from '../../lib/chits'
-import { insuranceRenewals } from '../../lib/insurance'
+import { insuranceReminders, insuranceRenewals } from '../../lib/insurance'
 import { cardMonthOffset } from '../../lib/cards'
 import { MonthlyOutflowTrends } from './MonthlyOutflowTrends'
 import './equity.css'
@@ -35,6 +34,7 @@ export function MonthlyOutlook() {
         personal: personalLoan ? calculateHomeLoan(personalLoan).rows : [],
         chits: chits.flatMap((chit) => chitSchedule(chit)),
         insurance: policies.flatMap((policy) => insuranceRenewals(policy, `${month}-01`, '9999-12-31')),
+        insuranceReminders: insuranceReminders(policies),
       }
       setData(loaded)
       if (!manualMonth.current) setMonth(defaultOutlookMonth(loaded))
@@ -69,9 +69,7 @@ export function MonthlyOutlook() {
   ] as const : []
   return <section className="equity-workspace" aria-labelledby="outlook-title">
     <div className="welcome"><div className="page-heading-content">
-      <div className="page-heading"><h1 id="outlook-title">Monthly Outlook</h1>
-        <ReloadButton label="Reload outlook" disabled={loading} onClick={reload} />
-      </div>
+      <div className="page-heading"><h1 id="outlook-title">Monthly Outlook</h1></div>
     </div></div>
     <div className="outlook-month-control">
     {trendsOpen ? <button className="secondary outlook-month-button" onClick={() => setTrendsOpen(false)}
@@ -86,6 +84,15 @@ export function MonthlyOutlook() {
     <button className="secondary outlook-trends-toggle" aria-expanded={trendsOpen} aria-controls="outlook-trends"
       onClick={() => setTrendsOpen((open) => !open)}>Trends</button>
     </div>
+    {!loading && !loadError && data && !trendsOpen && data.insuranceReminders.length > 0 && <section
+      className="card outlook-insurance-reminders" aria-label="Insurance renewals due within 60 days">
+      <h2>Insurance renewals - next 60 days</h2>
+      <ul>{data.insuranceReminders.map((reminder) => <li key={`${reminder.policy.id}-${reminder.date}`}>
+        <strong>{reminder.policy.name}</strong>
+        <span>{formatDate(reminder.date)} · {reminder.daysUntilDue} days</span>
+        <strong>{formatMoney(reminder.amount_paise)}</strong>
+      </li>)}</ul>
+    </section>}
     {loading ? <p role="status">Calculating monthly outlook...</p> : loadError ? <>
       <p className="error" role="alert">{loadError}</p>
       <button className="text-button" onClick={reload}>Retry loading</button>

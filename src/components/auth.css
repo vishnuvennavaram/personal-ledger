@@ -5,8 +5,45 @@
 .auth-card button { margin: 6px 0; }
 .auth-card p { overflow-wrap: anywhere; }
 .auth-note { color: #637067; font-size: .78rem; margin: 18px 0 0; }
-.account-bar { max-width: 1152px; margin: auto; padding: 12px 32px; display: flex; gap: 12px; justify-content: space-between; align-items: center; border-bottom: 1px solid #dfe4db; font-size: .82rem; }
-.account-bar > span { min-width: 0; overflow-wrap: anywhere; }
-.account-bar small { display: block; margin-top: 4px; color: #637067; }
-.account-bar button { flex-shrink: 0; }
-@media (max-width: 460px) { .account-bar { padding: 12px 16px; } }
+.account-bar { max-width: 1152px; min-height: 76px; margin: auto; padding: 10px 32px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, auto) auto; gap: 18px; align-items: center; border-bottom: 1px solid #dfe4db; font-size: .82rem; }
+.account-brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-size: 1.05rem; white-space: nowrap; }
+.account-brand img { flex: 0 0 auto; }
+.account-email { min-width: 0; overflow-wrap: anywhere; text-align: center; color: #48594d; }
+.account-actions { display: flex; align-items: center; gap: 6px; }
+.account-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px 10px; white-space: nowrap; }
+.account-icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.account-dialog { width: min(760px, calc(100% - 28px)); max-height: min(86dvh, 900px); margin: auto; padding: 0; overflow: auto; border: 1px solid #dfe4db; border-radius: 14px; background: #fff; box-shadow: 0 20px 70px #16302555; }
+.account-dialog::backdrop { background: #17231dbb; }
+.account-dialog-heading { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid #e4e9e1; background: #fff; }
+.account-dialog-heading h2 { margin: 0; }
+.account-dialog > p { margin: 14px 22px; font-size: .88rem; }
+.account-private-note { color: #637067; font-size: .78rem !important; }
+.account-dialog .invite-admin, .account-dialog .sync-setup { max-width: none; padding: 10px 22px 22px; }
+.account-sync-dialog { width: min(900px, calc(100% - 28px)); }
+.account-sync-dialog .sync-setup { padding-top: 4px; }
+.account-sync-dialog .sync-setup > h2 { display: none; }
+.account-sync-lock { max-width: 1152px; margin: 8px auto; padding: 8px 32px; color: #8a541f; font-size: .82rem; }
+@media (max-width: 760px) {
+  .account-bar { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 20px; gap: 8px; }
+  .account-brand { grid-row: 1; }
+  .account-email { grid-column: 1; grid-row: 2; text-align: left; font-size: .76rem; }
+  .account-actions { grid-column: 2; grid-row: 1 / span 2; flex-wrap: wrap; justify-content: flex-end; }
+  .account-icon-button { min-height: 40px; padding: 8px; }
+  .account-icon-button span { display: none; }
+  .account-sync-lock { padding: 8px 20px; }
+}
+@media (max-width: 460px) {
+  .account-bar { padding: 10px 16px; }
+  .account-actions { gap: 2px; }
+}
+.invite-admin { max-width: 1152px; margin: auto; padding: 12px 16px; overflow-wrap: anywhere; }
+.invite-admin:empty { display: none; }
+.invite-admin form { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.invite-admin input { min-width: 0; max-width: 100%; }
+.invite-admin ul { list-style: none; padding: 0; }
+.invite-admin li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; }
+.sync-setup { max-width: 1152px; margin: auto; padding: 12px 16px; overflow-wrap: anywhere; }
+.sync-setup input[type="file"] { display: block; max-width: 100%; margin: 8px 0; }
+.sync-setup fieldset { margin: 16px 0; border: 1px solid #dfe4db; border-radius: 8px; }
+.sync-setup fieldset label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.sync-setup button { min-height: 44px; }

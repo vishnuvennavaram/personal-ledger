@@ -6,9 +6,8 @@ import { errorMessage } from '../../lib/errors'
 import { todayLocal } from '../../lib/ledger'
 import { amountForInput, formatMoney, groupAmount, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
-import { ReloadButton } from '../../components/ReloadButton'
 import { LoanDialog } from '../loans/LoanForms'
-import { cardMonthlyAverage, cardMonthLabel, cardMonthOffset } from '../../lib/cards'
+import { cardMonthlyAverage, cardMonthLabel, cardMonthOffset, MAX_CARD_PAYMENT_PAISE } from '../../lib/cards'
 import { CardPaymentPicker } from './CardPaymentPicker'
 
 export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
@@ -72,7 +71,10 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
         setNotice('Card saved to this browser.')
       } else {
         const date = original?.month === paymentMonth ? original.date : `${paymentMonth}-01`
-        const payment = await cardRepository.savePayment({ cardId, month: paymentMonth, date, amount_paise: parseAmount(amount) }, original)
+        const payment = await cardRepository.savePayment({
+          cardId, month: paymentMonth, date,
+          amount_paise: parseAmount(amount, { allowZero: true, maxRupees: MAX_CARD_PAYMENT_PAISE / 100 }),
+        }, original)
         setData((current) => ({ ...current, payments: [...current.payments.filter((item) => item.id !== payment.id), payment] }))
         onChanged()
         setNotice('Payment saved and linked transaction entry updated.')
@@ -117,8 +119,6 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
   return <section aria-labelledby="cards-title" className="cards-workspace">
     <div className="welcome page-heading">
       <h1 id="cards-title">Credit Cards</h1>
-      <ReloadButton label="Reload cards" disabled={loading || busy || editor !== null || correcting || !!removing}
-        onClick={() => void reload(true)} />
     </div>
     {notice && <p className="notice" role="status">{notice}</p>}
       <div className="card-payment-toolbar">
@@ -130,7 +130,9 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
           <button className="primary" disabled={loading || !!loadError || !data.cards.length} onClick={() => openPayment()}>Record Payments</button>
         </div>
       </div>
-    {loading ? <p role="status">Opening cards...</p> : loadError ? <p className="error" role="alert">{loadError}</p> : <>
+    {loading ? <p role="status">Opening cards...</p> : loadError ? <p className="error" role="alert">
+      {loadError} <button className="text-button" onClick={() => void reload(true)}>Retry loading</button>
+    </p> : <>
       <section className="card">
         <div className="section-heading">
           <h2>Monthly card payments</h2>
@@ -179,6 +181,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
           <input id="card-month" type="month" min="1000-01" max={todayLocal().slice(0, 7)} value={paymentMonth} onChange={(event) => setPaymentMonth(event.target.value)} />
           <label htmlFor="card-amount">Full amount paid (INR)</label>
           <AmountInput id="card-amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          <p className="form-note">Enter ₹0 to record no payment. Maximum ₹5,00,000; decimal inputs round to the nearest rupee.</p>
           <p className="form-note">New expenses use the first day of the statement month.
             Existing expense dates are preserved unless the month changes. Manage this linked expense here.</p>
         </>}

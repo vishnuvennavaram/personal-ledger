@@ -4,7 +4,6 @@ import { documentTypes } from '../../lib/loanDocuments'
 import type { LoanDocument } from '../../lib/loanDocuments'
 import { errorMessage } from '../../lib/errors'
 import { LoanDialog } from './LoanForms'
-import { ReloadButton } from '../../components/ReloadButton'
 
 function DocumentLink({ document }: { document: LoanDocument }) {
   const viewRef = useRef<HTMLAnchorElement>(null)
@@ -80,7 +79,6 @@ export function LoanDocuments({ loanId }: { loanId: string }) {
     <section className="card loan-documents" aria-labelledby="loan-documents-title">
       <div className="section-heading">
         <h2 id="loan-documents-title">Documents</h2>
-        <ReloadButton label="Reload documents" disabled={busy || loading} onClick={() => { setLoading(true); void load() }} />
       </div>
       <p className="loan-muted">PDFs and images, up to 10 MB each. Saved only in this browser; no cloud backup.
         View opens a new tab; preview support depends on your browser.</p>
@@ -94,7 +92,9 @@ export function LoanDocuments({ loanId }: { loanId: string }) {
       </label>
       {loading && <p role="status">Loading documents...</p>}
       {busy && <p role="status">Saving document changes...</p>}
-      {error && !removing && <p role="alert" className="error">{error}</p>}
+      {error && !removing && <p role="alert" className="error">{error}{' '}
+        <button className="text-button" disabled={busy} onClick={() => { setLoading(true); void load() }}>Retry loading</button>
+      </p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       {!loading && !error && !documents.length && <p className="loan-muted">No documents attached.</p>}
       <ul className="loan-entry-list">{documents.map((document) => (

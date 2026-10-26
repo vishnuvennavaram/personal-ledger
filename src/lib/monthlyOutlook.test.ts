@@ -18,6 +18,7 @@ function data(): OutlookData {
     ], commitments: [{ id: 'due', date: '2026-10-28', amount_paise: 40000 }] })],
     cards: [], home: [], personal: [], chits: [],
     insurance: [{ date: '2026-10-28', amount_paise: 200000 }],
+    insuranceReminders: [],
   }
 }
 
@@ -48,6 +49,13 @@ describe('selected month outlook', () => {
     expect(defaultOutlookMonth(loaded, '2026-10-08')).toBe('2026-11')
     loaded.portfolio = null
     expect(defaultOutlookMonth(loaded, '2026-10-02')).toBe('2026-11')
+  })
+
+  it('selects an upcoming insurance renewal month when it is within 60 days', () => {
+    const loaded = data()
+    loaded.insurance = [{ date: '2026-12-20', amount_paise: 200000 }]
+    loaded.loans = []
+    expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-12')
   })
 
   it('shows only recorded outflows in past months and excludes income', () => {
