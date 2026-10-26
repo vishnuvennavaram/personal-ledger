@@ -25,7 +25,7 @@ import { chitNetPayout, chitSchedule, validateChit, validateChitClosure } from '
 import { formatMoney } from './money'
 import type { InsuranceInput, InsurancePolicy } from '../types/insurance'
 import { validateInsurance } from './insurance'
-import { getLedgerDatabaseName, isCurrentLedgerDatabaseName } from './storageScope'
+import { getLedgerDatabaseName, isCurrentLedgerDatabaseName, userDatabaseName } from './storageScope'
 
 function notifySyncQueueChanged() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('ledger-sync-queue-changed'))
@@ -2110,6 +2110,41 @@ export function createSyncSetupRepository(databaseName = DATABASE_NAME) {
 }
 
 export const syncSetupRepository = createSyncSetupRepository()
+
+export async function eraseLocalLedgerData(ownerId: string): Promise<void> {
+  const databaseName = userDatabaseName(ownerId)
+  if (!isCurrentLedgerDatabaseName(databaseName)) {
+    throw new Error('The active account changed. Local data was not erased.')
+  }
+  const database = await connect(databaseName)
+  const stores: (BackupStoreName | 'syncOutbox' | 'syncControl' | 'syncExcluded')[] =
+    [...BACKUP_STORE_NAMES, 'syncOutbox', 'syncControl', 'syncExcluded']
+  const tx = database.transaction(stores, 'readwrite')
+  const done = tx.done.then(() => ({ ok: true as const }), (reason: unknown) => ({ ok: false as const, reason }))
+  try {
+    if (database.name !== databaseName || !isCurrentLedgerDatabaseName(database.name)) {
+      throw new Error('The active account changed. Local data was not erased.')
+    }
+    if ((await tx.objectStore('syncControl').get('primary'))?.setup) {
+      throw new Error('Finish or safely cancel first-sync setup before erasing local data.')
+    }
+    for (const store of stores) await tx.objectStore(store).clear()
+    if (!isCurrentLedgerDatabaseName(database.name)) {
+      throw new Error('The active account changed. Local data was not erased.')
+    }
+    const result = await done
+    if (!result.ok) throw result.reason
+  } catch (reason) {
+    try { tx.abort() } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'InvalidStateError') throw error
+    }
+    await done
+    throw reason
+  } finally {
+    database.close()
+  }
+  notifySyncQueueChanged()
+}
 
 export function createLocalSyncStore(databaseName = DATABASE_NAME) {
   return {

@@ -87,6 +87,11 @@ syncing local data later can upload records again. This action cannot delete
 another user's data. The hosted deletion flow has not yet been tested; use a
 dedicated test account with disposable records before relying on it.
 
+**Erase** is a separate Access action for browser-local records, attachments,
+pending saves and sync setup. It does not contact the server, affect cloud data
+or sign-in, or remove downloaded exports. It is blocked while sync is running
+or first-sync setup is unresolved. The user must type `ERASE`.
+
 ## Verification before rollout
 
 Use dummy data only. Test authenticated membership, RLS isolation, attachment

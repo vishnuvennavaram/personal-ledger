@@ -76,6 +76,8 @@ configuration or failed membership checks must keep the ledger locked.
 - Owner deletion removes server records, receipts and attachments only. It
   does not erase local data, Auth identity or downloaded exports. The hosted
   flow has not been tested.
+- **Erase** removes local records, attachments, pending saves and sync setup for
+  this account on this browser only. It does not change cloud data or sign-in.
 
 ## Before inviting users
 

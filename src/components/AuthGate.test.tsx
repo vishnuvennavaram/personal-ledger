@@ -93,6 +93,23 @@ describe('invite-only login gate', () => {
     expect(screen.getByText('Private ledger')).toBeInTheDocument()
   })
 
+  it('erases only browser-local data after explicit confirmation', async () => {
+    const { auth } = authFixture(alice)
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Erase$/ }))
+    expect(screen.getByText(/does not change cloud data, your sign-in or downloaded exports/)).toBeInTheDocument()
+    const confirmation = screen.getByLabelText('Confirmation', { selector: '#erase-local-data-confirmation' })
+    const erase = screen.getByRole('button', { name: 'Erase local data' })
+    expect(erase).toBeDisabled()
+    await userEvent.type(confirmation, 'ERASE')
+    await userEvent.click(erase)
+    expect(await screen.findByRole('status')).toHaveTextContent('pending saves and sync setup were erased')
+    expect(auth.deleteMyServerData).not.toHaveBeenCalled()
+    expect(screen.getByText('Private ledger')).toBeInTheDocument()
+  })
+
   it('denies uninvited users and locks on RPC/network failure with a retry action', async () => {
     const { auth } = authFixture(bob)
     vi.mocked(auth.isAllowed).mockResolvedValueOnce(false)

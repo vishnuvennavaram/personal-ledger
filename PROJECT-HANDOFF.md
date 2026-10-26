@@ -18,7 +18,7 @@ Updated: 27 October 2026.
 | Hosting and login | Cloudflare Pages login build is live; approved login and uninvited denial were confirmed. |
 | Admin UI | Invitation approval/revocation is pushed; production deployment is being verified. |
 | Sync | Cloud-first setup and manual sync are pushed; no automatic uploads. |
-| Server deletion | Migration 009 is applied; RPC/policy verified, hosted deletion flow still needs a disposable-account test. |
+| Data deletion | Migration 009 is applied and RPC/policy verified. Server deletion still needs a disposable-account test; local **Erase** is implemented in Access. |
 | Data safety | Browser data remains local unless the owner explicitly syncs it. |
 
 Migrations 001-009 are applied remotely. Hosted smoke tests used synthetic
@@ -32,6 +32,9 @@ cross-account isolation and two-device recovery are not verified.
   queued edits win for matching IDs and queued deletions become tombstones.
 - Do not upload unqueued device-only records. Preserve them locally across later
   cloud downloads.
+- Access **Erase** clears this account's local records, attachments, pending
+  queue and sync state only. It does not change cloud data or sign-in, and is
+  blocked during active sync or unresolved setup.
 - First sync freezes its payload and operation ID, checks the reviewed cloud
   snapshot, and locks edits. On failure, retry the same operation; cancel only
   when the server confirms it never committed.

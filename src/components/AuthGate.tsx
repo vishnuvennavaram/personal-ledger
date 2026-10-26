@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Account, LedgerAuth } from '../lib/auth'
 import { errorMessage } from '../lib/errors'
+import { eraseLocalLedgerData } from '../lib/db'
 import { setLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import './auth.css'
 import { CloudSync } from './CloudSync'
@@ -44,6 +45,11 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [deleteMessage, setDeleteMessage] = useState('')
+  const [eraseConfirmation, setEraseConfirmation] = useState('')
+  const [eraseRequested, setEraseRequested] = useState(false)
+  const [eraseBusy, setEraseBusy] = useState(false)
+  const [eraseError, setEraseError] = useState('')
+  const [eraseMessage, setEraseMessage] = useState('')
   const updateSyncOverview = useCallback((overview: CloudSyncOverview) => {
     setSyncOverview((previous) => previous.pendingOperations === overview.pendingOperations
       && previous.enabled === overview.enabled && previous.paused === overview.paused
@@ -184,7 +190,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   }
 
   async function deleteServerData(account: Account) {
-    if (deleteConfirmation !== 'DELETE' || deleteBusy || syncBusy) return
+    if (deleteConfirmation !== 'DELETE' || deleteBusy || eraseBusy || syncBusy) return
     setDeleteBusy(true)
     setDeleteError('')
     setDeleteMessage('')
@@ -197,6 +203,25 @@ export function AuthGate({ auth, children }: AuthGateProps) {
       setDeleteError(errorMessage(reason))
     } finally {
       setDeleteBusy(false)
+    }
+  }
+
+  async function eraseLocalData(account: Account) {
+    if (eraseConfirmation !== 'ERASE' || eraseBusy || deleteBusy || syncBusy || syncOverview.setupPending) return
+    setEraseBusy(true)
+    setEraseError('')
+    setEraseMessage('')
+    try {
+      await eraseLocalLedgerData(account.id)
+      setLedgerVersion((value) => value + 1)
+      setSyncOpen(false)
+      setEraseMessage('This browser’s ledger records, attachments, pending saves and sync setup were erased. Cloud data, sign-in and downloaded exports were not changed.')
+      setEraseConfirmation('')
+      setEraseRequested(false)
+    } catch (reason) {
+      setEraseError(errorMessage(reason))
+    } finally {
+      setEraseBusy(false)
     }
   }
 
@@ -245,7 +270,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             <h3>Delete server data</h3>
             <p>This permanently deletes this account’s cloud ledger records and loan attachment files. It does not delete this browser’s local records, your sign-in, or downloaded exports. Local records remain and could be uploaded again if you sync later.</p>
             {syncBusy && <p className="storage-note" role="status">Wait for synchronization to finish before deleting server data.</p>}
-            {!deleteRequested && <button className="delete-button" disabled={deleteBusy || syncBusy}
+            {!deleteRequested && <button className="delete-button" disabled={deleteBusy || eraseBusy || syncBusy}
               onClick={() => { setDeleteRequested(true); setDeleteError(''); setDeleteMessage('') }}>
               Delete my server data
             </button>}
@@ -255,7 +280,7 @@ export function AuthGate({ auth, children }: AuthGateProps) {
               <input id="delete-server-data-confirmation" autoComplete="off" value={deleteConfirmation}
                 disabled={deleteBusy} onChange={(event) => setDeleteConfirmation(event.target.value)} />
               <div className="invite-admin-actions">
-                <button className="delete-button" disabled={deleteBusy || syncBusy || deleteConfirmation !== 'DELETE'}>
+                <button className="delete-button" disabled={deleteBusy || eraseBusy || syncBusy || deleteConfirmation !== 'DELETE'}>
                   {deleteBusy ? 'Deleting...' : 'Permanently delete server data'}
                 </button>
                 <button type="button" className="secondary" disabled={deleteBusy} onClick={() => {
@@ -266,6 +291,34 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             </form>}
             {deleteError && <p className="error" role="alert">{deleteError}</p>}
             {deleteMessage && <p role="status">{deleteMessage}</p>}
+          </section>
+          <section className="account-delete-data" aria-label="Erase local data">
+            <h3>Erase local data</h3>
+            <p>This permanently erases records, attachments, pending saves and sync setup from this browser for this account. It does not change cloud data, your sign-in or downloaded exports.</p>
+            {(syncBusy || syncOverview.setupPending) && <p className="storage-note" role="status">Finish or safely cancel sync setup before erasing local data.</p>}
+            {!eraseRequested && <button className="delete-button"
+              disabled={eraseBusy || deleteBusy || syncBusy || syncOverview.setupPending}
+              onClick={() => { setEraseRequested(true); setEraseError(''); setEraseMessage('') }}>
+              Erase
+            </button>}
+            {eraseRequested && <form onSubmit={(event) => { event.preventDefault(); void eraseLocalData(access.account) }}>
+              <p className="storage-note">This cannot be undone. Type <strong>ERASE</strong> to confirm.</p>
+              <label htmlFor="erase-local-data-confirmation">Confirmation</label>
+              <input id="erase-local-data-confirmation" autoComplete="off" value={eraseConfirmation}
+                disabled={eraseBusy} onChange={(event) => setEraseConfirmation(event.target.value)} />
+              <div className="invite-admin-actions">
+                <button className="delete-button" disabled={eraseBusy || deleteBusy || syncBusy
+                  || syncOverview.setupPending || eraseConfirmation !== 'ERASE'}>
+                  {eraseBusy ? 'Erasing...' : 'Erase local data'}
+                </button>
+                <button type="button" className="secondary" disabled={eraseBusy} onClick={() => {
+                  setEraseRequested(false)
+                  setEraseConfirmation('')
+                }}>Cancel</button>
+              </div>
+            </form>}
+            {eraseError && <p className="error" role="alert">{eraseError}</p>}
+            {eraseMessage && <p role="status">{eraseMessage}</p>}
           </section>
         </dialog>
         <dialog ref={syncDialog} className="account-dialog account-sync-dialog" aria-labelledby="sync-dialog-title"

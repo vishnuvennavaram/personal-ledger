@@ -30,6 +30,9 @@ Manual cloud sync is optional and never uploads automatically.
   account and disposable data before relying on the flow. This does not delete
   local browser data, the account or downloaded exports, and cannot delete
   another person's data.
+- **Erase** in Access removes this account's records, attachments, pending saves
+  and sync setup from this browser only. It does not affect cloud data, sign-in
+  or downloaded exports. Type `ERASE` to confirm; this cannot be undone.
 - Saves remain local and enter a durable pending queue. First sync keeps cloud
   data, then applies queued additions, edits and deletions. Other device-only
   records stay on that device. Setup and sync are manual; errors retain pending

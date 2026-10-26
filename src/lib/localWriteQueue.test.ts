@@ -1,7 +1,10 @@
 import { deleteDB, openDB } from 'idb'
 import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLedgerRepository, createLocalWriteQueue, createBackupRepository } from './db'
+import {
+  createLedgerRepository, createLocalWriteQueue, createBackupRepository,
+  createSyncControlRepository, eraseLocalLedgerData,
+} from './db'
 import type { LedgerWriteChange } from './db'
 import { exampleInput, exampleTransaction } from '../test/fixtures'
 import { setLedgerDatabaseName, userDatabaseName } from './storageScope'
@@ -9,6 +12,8 @@ import { setLedgerDatabaseName, userDatabaseName } from './storageScope'
 const name = 'personal-ledger-local-queue-test'
 const alice = userDatabaseName('00000000-0000-4000-8000-000000000001')
 const bob = userDatabaseName('00000000-0000-4000-8000-000000000002')
+const aliceId = '00000000-0000-4000-8000-000000000001'
+const bobId = '00000000-0000-4000-8000-000000000002'
 const queue = createLocalWriteQueue(name)
 const change = (id = 'queued-record'): LedgerWriteChange => ({
   collection: 'transactions', record_id: id, data: { ...exampleTransaction({ id }) }, deleted: false,
@@ -18,6 +23,7 @@ beforeEach(() => vi.stubGlobal('Blob', NodeBlob))
 
 afterEach(async () => {
   vi.unstubAllGlobals()
+  setLedgerDatabaseName(null)
   await Promise.all([name, alice, bob].map((database) => deleteDB(database)))
 })
 
@@ -130,6 +136,45 @@ describe('durable local write queue foundation', () => {
     setLedgerDatabaseName(null)
     await expect(scoped.list()).rejects.toThrow('Sign in')
     await expect(scoped.commit([change()])).rejects.toThrow('Sign in')
+  })
+
+  it('erases only the signed-in account local data, queue and sync state', async () => {
+    const ledger = createLedgerRepository()
+    const accountQueue = createLocalWriteQueue()
+    setLedgerDatabaseName(alice)
+    await ledger.add(exampleInput)
+    await accountQueue.commit([change('pending-alice')])
+    await createSyncControlRepository().pause(false)
+    const aliceDatabase = await openDB(alice)
+    const markerKey = JSON.stringify(['transactions', 'device-only'])
+    await aliceDatabase.put('syncExcluded', {
+      key: markerKey, collection: 'transactions', record_id: 'device-only',
+    }, markerKey)
+    aliceDatabase.close()
+
+    setLedgerDatabaseName(bob)
+    await createLedgerRepository().add({ ...exampleInput, description: 'Keep Bob data' })
+    setLedgerDatabaseName(alice)
+    await eraseLocalLedgerData(aliceId)
+
+    expect(await ledger.list()).toEqual([])
+    expect(await accountQueue.list()).toEqual([])
+    expect(await createSyncControlRepository().get()).toEqual({ enabled: false, paused: true })
+    const erasedDb = await openDB(alice)
+    expect(await erasedDb.getAll('syncExcluded')).toEqual([])
+    erasedDb.close()
+    setLedgerDatabaseName(bob)
+    expect(await createLedgerRepository().list()).toHaveLength(1)
+  })
+
+  it('does not erase local data for a different or locked account', async () => {
+    setLedgerDatabaseName(bob)
+    await createLedgerRepository().add({ ...exampleInput, description: 'Keep Bob data' })
+    await expect(eraseLocalLedgerData(aliceId)).rejects.toThrow('active account changed')
+    setLedgerDatabaseName(null)
+    await expect(eraseLocalLedgerData(bobId)).rejects.toThrow('active account changed')
+    setLedgerDatabaseName(bob)
+    expect(await createLedgerRepository().list()).toHaveLength(1)
   })
 
   it('upgrades a version-12 database without changing records or backfilling uploads', async () => {
