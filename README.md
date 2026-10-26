@@ -25,8 +25,9 @@ Manual cloud sync is optional and never uploads automatically.
 - SIP projections are estimates, not live market prices or actual XIRR.
 - The Backup control opens export options. CSV and print-to-PDF reports are
   unencrypted and not restorable; loan attachment contents are not included.
-- After migration 009 is applied, an account owner can delete their server
-  records, sync receipts and attachments from Access. This does not delete
+- An account owner can delete their server records, sync receipts and
+  attachments from Access. Migration 009 is applied; test with a dedicated
+  account and disposable data before relying on the flow. This does not delete
   local browser data, the account or downloaded exports, and cannot delete
   another person's data.
 - Saves remain local and enter a durable pending queue. First sync keeps cloud

@@ -1,9 +1,9 @@
 # Authentication
 
 Google sign-in uses Supabase Auth and a server-side invitation check. Login
-does not sync records. The production login build is live; migration 009 for
-owner-initiated server deletion is prepared locally but not applied remotely.
-See [cloud storage and sync](./cloud-storage.md).
+does not sync records. The production login build is live. Migration 009 for
+owner-initiated server deletion is applied, but the hosted deletion flow still
+needs testing. See [cloud storage and sync](./cloud-storage.md).
 
 ## Google and Supabase settings
 
@@ -73,9 +73,9 @@ configuration or failed membership checks must keep the ledger locked.
   No background or reconnect-triggered uploads occur.
 - CSV/PDF exports are unencrypted reports, not restorable backups. Sync-review
   JSON downloads are also sensitive and unencrypted.
-- After migration 009 is applied, owner deletion removes server records,
-  receipts and attachments only. It does not erase local data, Auth identity or
-  downloaded exports.
+- Owner deletion removes server records, receipts and attachments only. It
+  does not erase local data, Auth identity or downloaded exports. The hosted
+  flow has not been tested.
 
 ## Before inviting users
 

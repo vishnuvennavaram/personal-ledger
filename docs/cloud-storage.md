@@ -2,9 +2,9 @@
 
 ## Status
 
-Migrations 001-008 are applied to the hosted project. Migration 009 adds
-owner-initiated server-data deletion, but is local only and has not been
-hosted-tested. Admin and sync UI changes are local and not deployed.
+Migrations 001-009 are applied to the hosted project. The owner-deletion RPC and
+Storage policy are present and their grants were verified. Admin and sync UI
+changes are pushed but have not been deployed or tested end-to-end.
 
 Hosted smoke tests used synthetic records and a 124-byte PDF fixture. The
 synthetic record is tombstoned; its write receipts and the PDF object remain.
@@ -32,7 +32,7 @@ clients, cross-account privacy and two-device recovery still need testing.
 | 001-002 | Invitations and administrator actions | Applied |
 | 003-005 | Private records, attachments and atomic write batches | Applied |
 | 006-008 | Attachment metadata, cloud snapshots and safe first-sync setup | Applied |
-| 009 | Owner-only server data and attachment deletion | Not applied |
+| 009 | Owner-only server data and attachment deletion | Applied; hosted deletion flow not yet tested |
 
 Use the migration files in `supabase/migrations/`. Because early migrations
 were applied manually, inspect and reconcile migration history before using
@@ -79,12 +79,13 @@ another tab holding the lock fails explicitly.
 
 ## Owner deletion
 
-After migration 009 is approved and applied, an owner can type `DELETE` in
-Access to remove their server ledger rows and write receipts. The app then
-deletes files only under that account's Storage prefix. If file cleanup fails,
-the UI reports partial completion and allows retry. Local browser data,
-sign-in, invitation and downloaded exports remain; syncing local data later can
-upload records again. This action cannot delete another user's data.
+An owner can type `DELETE` in Access to remove their server ledger rows and
+write receipts. The app then deletes files only under that account's Storage
+prefix. If file cleanup fails, the UI reports partial completion and allows
+retry. Local browser data, sign-in, invitation and downloaded exports remain;
+syncing local data later can upload records again. This action cannot delete
+another user's data. The hosted deletion flow has not yet been tested; use a
+dedicated test account with disposable records before relying on it.
 
 ## Verification before rollout
 
