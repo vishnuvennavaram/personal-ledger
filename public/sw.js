@@ -1,4 +1,4 @@
-const CACHE_NAME = 'personal-ledger-shell-v3'
+const CACHE_NAME = 'personal-ledger-shell-v4'
 const SHELL_URLS = [
   '/',
   '/index.html',

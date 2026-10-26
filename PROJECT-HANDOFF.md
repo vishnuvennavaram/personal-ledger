@@ -8,6 +8,8 @@ Updated: 26 October 2026.
   keep each user's financial records private from other users.
 - Use Cloudflare Pages for the static React/PWA frontend and connect it to a
   private GitHub repository for build-and-deploy on updates.
+- Target 10-30 invited users. Free plans only; no custom domain needed.
+  Pause/migrate rather than pay if free-tier terms or limits change.
 - Use Supabase Auth and PostgreSQL with Row Level Security (RLS) for
   invite-only accounts and user-scoped data. Keep secrets and privileged
   operations out of frontend code.
@@ -22,9 +24,9 @@ Updated: 26 October 2026.
 
 | Priority | Task | Status |
 | --- | --- | --- |
-| 1 | Private repository and automatic HTTPS deployment | Project pushed to private GitHub main; Cloudflare setup pending |
-| 2 | Verify PWA install, offline use and backup on mobile | Automated checks pass; hosted URL and physical-device checks pending |
-| 3 | Invite-only login and private cloud data | Not started; Supabase project requires approval |
+| 1 | Private repository and automatic HTTPS deployment | Live on Cloudflare Pages; phone-browser access confirmed |
+| 2 | Verify PWA install, offline use and backup on mobile | Earlier automated shell checks pass; physical install/update/recovery checks pending |
+| 3 | Invite-only login and private cloud data | Google gate/local isolation implemented and tested; SQL/first invitation and Pages variables user-confirmed; deployment approved, live OAuth tests pending; financial cloud RLS/storage not built |
 | 4 | Offline synchronization and existing-data migration | Not started |
 | 5 | WhatsApp payment/chit entry | Deferred until secure accounts and sync are ready |
 
@@ -48,8 +50,8 @@ Updated: 26 October 2026.
 ### 1. Private repository, hosting and HTTPS
 
 - Local deployment settings and verification steps are recorded in
-  [docs/deployment.md](./docs/deployment.md). No resources have been created,
-  and no commit or push has been made as part of deployment preparation.
+  [docs/deployment.md](./docs/deployment.md). The original deployment is live at
+  <https://personal-ledger-883.pages.dev>. Phone access is user-confirmed.
 - Current local records are dummy data; the user does not need them migrated.
   Leave the original browser data untouched.
 - Create or identify a private GitHub repository and configure Cloudflare Pages
@@ -57,7 +59,7 @@ Updated: 26 October 2026.
   [VishnuVennavaramPG/personal-ledger](https://github.com/VishnuVennavaramPG/personal-ledger).
   The local `origin` remote is configured and `main` was pushed with approval.
   The complete app is committed; exports, secrets and generated Playwright
-  files were excluded. Cloudflare Pages has not been connected.
+  files were excluded. Cloudflare Pages is connected to `main`.
 - Confirm the repository visibility and hosting account with the user before
   connecting or publishing anything. Do not make the source public.
 - Verify HTTPS, deployment previews/updates, and the deployed web app.
@@ -71,16 +73,36 @@ Updated: 26 October 2026.
   updates and offline reopening on iPhone Safari and other target mobile
   browsers.
 - Verify on physical devices: install/Add to Home Screen, reopen with
-  network disabled after one successful online visit, make/reload a local
+  network disabled after one successful online visit, make a local
   change, and export/restore a test backup without disturbing real records.
 - Complete a backup recovery check on mobile; CSV exports remain limited and
   cannot restore the app.
+- Authentication changes offline behavior: a fresh page requires online account
+  and invitation verification; only the cached shell reopens offline. A ledger
+  already open after verification supports local offline operations. Secure
+  offline unlocking is not implemented.
 
 ### 3. Invite-only authentication and private cloud data
 
-- After explicit approval, provision Supabase Auth/PostgreSQL and version SQL
-  migrations. Prefer administrator-created/invited accounts; public signup is
-  not planned.
+- Free Supabase project and Google OAuth provider/redirect setup are reported
+  complete by the user. Google sign-in was selected over email/password.
+- Local implementation: verified Google session, server-managed invitation RPC,
+  failure-closed gate, immediate sign-out lock and per-account IndexedDB.
+  Account changes require a reload to discard pending old-account operations.
+  Existing dummy data is untouched; no financial uploads occur.
+- [Authentication setup](./docs/authentication.md) records the SQL migration,
+  administrator allowlist queries, public Pages build variables and test steps.
+  The migration is tested locally with PostgreSQL roles/auth-table stubs.
+  The user confirmed successful remote SQL application, first invitation insert
+  and production Pages public variables, and approved committing/pushing the
+  login build. Live OAuth and actual Google identity fields remain unverified.
+- Validation: 393 tests pass, lint and production build pass (bundle-size
+  warning only). Isolated production browser checks confirm the signed-out
+  screen opens no financial database, 390px layout has no horizontal overflow,
+  buttons meet 44px, and the cached login shell reopens with the preview stopped.
+- Invite-only means application access: uninvited Google users may create an
+  Auth identity but cannot open the ledger. Local namespaces are not encryption
+  or protection against the owner of the browser profile.
 - Add authentication and user ownership to every financial module, including
   attachments and linked records. Enforce isolation with RLS policies for all
   read/write operations; frontend filtering is not a security boundary.
@@ -132,9 +154,10 @@ Updated: 26 October 2026.
 
 ## Recommended next task
 
-Set up a private GitHub remote and Cloudflare Pages automatic HTTPS deployment,
-with the user's approval and without migrating or exposing existing browser
-records. After the hosted URL is available, verify installation/offline behavior
-and backup recovery on the intended mobile devices. Then implement the approved
-Supabase invite-only account and per-user RLS architecture before multi-user
-access or WhatsApp entry.
+The user confirmed the invitation migration, first allowlist email and public
+Pages variables, and approved the authentication deployment. Push the tested
+build and verify the production login screen, then verify live Google
+login, denial, revocation and separate-account local data on phone/desktop.
+Financial cloud schemas, owner/membership RLS, private attachment storage and
+safe durable sync remain the next implementation milestone. Do not invite real
+financial use or add WhatsApp before those safeguards and recovery checks.

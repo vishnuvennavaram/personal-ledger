@@ -24,6 +24,7 @@ import { chitNetPayout, chitSchedule, validateChit, validateChitClosure } from '
 import { formatMoney } from './money'
 import type { InsuranceInput, InsurancePolicy } from '../types/insurance'
 import { validateInsurance } from './insurance'
+import { getLedgerDatabaseName, isCurrentLedgerDatabaseName } from './storageScope'
 
 interface LedgerDatabase extends DBSchema {
   insurancePolicies: { key: string; value: InsurancePolicy }
@@ -72,8 +73,9 @@ export function createId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-function connect(databaseName: string) {
-  return openDB<LedgerDatabase>(databaseName, 12, {
+async function connect(databaseName: string) {
+  const resolvedName = databaseName === DATABASE_NAME ? getLedgerDatabaseName() : databaseName
+  const database = await openDB<LedgerDatabase>(resolvedName, 12, {
     async upgrade(database, oldVersion, _newVersion, transaction) {
       if (oldVersion < 1) {
         const store = database.createObjectStore('transactions', { keyPath: 'id' })
@@ -220,6 +222,11 @@ function connect(databaseName: string) {
       window.dispatchEvent(new CustomEvent('ledger-storage-blocked'))
     },
   })
+  if (databaseName === DATABASE_NAME && !isCurrentLedgerDatabaseName(resolvedName)) {
+    database.close()
+    throw new Error('The signed-in account changed. Reopen the ledger before continuing.')
+  }
+  return database
 }
 
 export function createLedgerRepository(databaseName = DATABASE_NAME) {

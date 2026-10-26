@@ -5,14 +5,18 @@
 The private GitHub repository
 [VishnuVennavaramPG/personal-ledger](https://github.com/VishnuVennavaramPG/personal-ledger)
 has been created with approval and is configured as the local `origin` remote.
-The project has been committed and pushed to `main` with approval. No Cloudflare
-project is configured; obtain approval before Cloudflare account/project
-creation or connection.
+The original project was committed and pushed to `main` with approval.
+Cloudflare Pages is connected and live at
+<https://personal-ledger-883.pages.dev>; the user confirmed phone-browser access.
+The user approved committing/pushing the tested authentication changes and
+confirmed the invitation SQL and production public build variables are saved.
+Verify the new Pages deployment before treating login as live.
 Do not upload ledger exports or secrets. A private repository does not make
 the deployed website or its JavaScript private.
 
-This deployment serves the local-first app only: no login, cloud database or
-sync exists yet. Different browsers/devices have separate ledgers. Current
+The existing live deployment predates login. The local implementation adds
+invite-only Google login and account-specific local data, not financial cloud
+storage or sync. Different browsers/devices have separate ledgers. Current
 local entries are dummy data and need not be migrated; leave them untouched.
 
 ## Pages settings
@@ -27,13 +31,17 @@ Connect the approved private repository using Cloudflare Pages Git integration.
 | Build command | `npm run build` |
 | Build output directory | `dist` |
 | Node.js | 24, pinned by `.node-version` |
-| App environment variables | None required currently |
+| App environment variables | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` |
 
 Keep dependency installation enabled and include `package-lock.json`.
 Do not omit development dependencies: TypeScript and Vite are build tools.
 Never put secrets in `VITE_*` variables; Vite embeds these values in public JS.
 No Wrangler configuration, custom domain or server is needed for this static
 Pages deployment. Use the provided HTTPS `*.pages.dev` origin initially.
+Follow [authentication setup](./authentication.md) to apply the invitation SQL
+and configure the two public build variables before deploying the login build.
+Google secrets, database credentials and service-role keys must never be used
+as Pages frontend build variables.
 
 ## Before uploading
 
@@ -51,6 +59,10 @@ This app must be served at the site root, not under a repository-name prefix.
 Vite uses its default `/` base. The manifest ID, scope and start URL are `/`;
 the service worker registers at `/sw.js`, and icons use root-relative paths.
 The worker caches HTML and built `/assets/` files, not IndexedDB financial data.
+It does not cache cross-origin Supabase requests or API responses.
+Online authentication and invitation verification are required to open the
+ledger after every reload. Offline startup can show the cached shell only;
+local operations remain available in an already-open verified session.
 
 `public/_headers` is copied to the output and tells Pages to revalidate HTML,
 the manifest and service-worker script. Vite preview does not apply Pages
@@ -66,7 +78,10 @@ offline recovery and update behavior still require device testing.
    hashed JS/CSS linked by the page return successfully over HTTPS.
 2. Check `/sw.js` and HTML responses revalidate rather than remain stale.
 3. Verify all eight sections, a dummy save/reload, and test backup/restore.
-4. Visit online, wait for service-worker activation, then test offline reopening.
+4. Verify approved/denied Google accounts and account data separation using
+   [the authentication checklist](./authentication.md#verification-before-inviting-others).
+   Visit online, wait for service-worker activation, then test offline shell
+   reopening and explicit locked access without network.
    On iPhone Safari, test Share > Add to Home Screen.
 5. Keep production on a stable origin; preview URLs have separate browser data.
 

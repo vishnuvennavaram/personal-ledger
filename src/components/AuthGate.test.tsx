@@ -1,0 +1,134 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthGate } from './AuthGate'
+import type { Account, LedgerAuth } from '../lib/auth'
+import { getLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
+
+const alice: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'alice@example.com' }
+const bob: Account = { id: '00000000-0000-4000-8000-000000000002', email: 'bob@example.com' }
+
+function authFixture(initial: Account | null = null) {
+  let account = initial
+  let listener: (userId: string | null) => void = () => {}
+  const auth: LedgerAuth = {
+    account: vi.fn(async () => account),
+    isAllowed: vi.fn(async () => true),
+    signIn: vi.fn(async () => {}),
+    signOut: vi.fn(async () => { account = null; listener(null) }),
+    subscribe: vi.fn((callback) => { listener = callback; return () => {} }),
+  }
+  return {
+    auth,
+    change(next: Account | null) { account = next; listener(next?.id ?? null) },
+  }
+}
+
+describe('invite-only login gate', () => {
+  it('hides all financial UI until sign-in and server verification succeed', async () => {
+    const { auth } = authFixture()
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByRole('button', { name: 'Sign in with Google' })
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    expect(auth.signIn).toHaveBeenCalledOnce()
+  })
+
+  it('opens an approved account in its own database', async () => {
+    const { auth } = authFixture(alice)
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    expect(getLedgerDatabaseName()).toBe(userDatabaseName(alice.id))
+    expect(screen.getByText(/Cloud sync is not built yet/)).toBeInTheDocument()
+  })
+
+  it('denies uninvited users and locks on RPC/network failure with a retry action', async () => {
+    const { auth } = authFixture(bob)
+    vi.mocked(auth.isAllowed).mockResolvedValueOnce(false)
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Invitation required')
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    vi.mocked(auth.isAllowed).mockRejectedValueOnce(new Error('Network unavailable'))
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network unavailable')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry access check' }))
+    await screen.findByText('Private ledger')
+  })
+
+  it('unmounts a former account immediately and requires a new page before opening another account', async () => {
+    const fixture = authFixture(alice)
+    render(<AuthGate auth={fixture.auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    vi.mocked(fixture.auth.isAllowed).mockResolvedValueOnce(false)
+    act(() => fixture.change(bob))
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    await screen.findByRole('button', { name: 'Reload to switch account' })
+    expect(fixture.auth.isAllowed).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an open draft mounted when refreshing the same approved account', async () => {
+    const fixture = authFixture(alice)
+    render(<AuthGate auth={fixture.auth}><input aria-label="Draft" /></AuthGate>)
+    await userEvent.type(await screen.findByLabelText('Draft'), 'Unsaved')
+    act(() => fixture.change(alice))
+    await waitFor(() => expect(fixture.auth.isAllowed).toHaveBeenCalledTimes(2))
+    expect(screen.getByLabelText('Draft')).toHaveValue('Unsaved')
+  })
+
+  it('ignores approval arriving after sign-out and cleans up subscriptions', async () => {
+    const fixture = authFixture(alice)
+    let approve: (allowed: boolean) => void = () => {}
+    vi.mocked(fixture.auth.isAllowed).mockReturnValueOnce(new Promise((resolve) => { approve = resolve }))
+    const unsubscribe = vi.fn()
+    vi.mocked(fixture.auth.subscribe).mockReturnValue(unsubscribe)
+    const view = render(<AuthGate auth={fixture.auth}><p>Private ledger</p></AuthGate>)
+    await waitFor(() => expect(fixture.auth.isAllowed).toHaveBeenCalledOnce())
+    act(() => window.dispatchEvent(new Event('ledger-lock')))
+    await act(async () => approve(true))
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    view.unmount()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  it('ignores a stale approval when a different identity replaces the initial session', async () => {
+    const fixture = authFixture(alice)
+    let approve: (allowed: boolean) => void = () => {}
+    vi.mocked(fixture.auth.isAllowed)
+      .mockReturnValueOnce(new Promise((resolve) => { approve = resolve }))
+      .mockResolvedValueOnce(false)
+    render(<AuthGate auth={fixture.auth}><p>Private ledger</p></AuthGate>)
+    await waitFor(() => expect(fixture.auth.isAllowed).toHaveBeenCalledOnce())
+    act(() => fixture.change(bob))
+    await screen.findByText('Invitation required')
+    await act(async () => approve(true))
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    expect(screen.getByText(/bob@example.com/)).toBeInTheDocument()
+  })
+
+  it('locks immediately on sign-out failure and offers a retry without exposing records', async () => {
+    const { auth } = authFixture(alice)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(auth.signOut).mockRejectedValueOnce(new Error('Network failed'))
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your ledger is locked')
+    expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()
+    expect(() => getLedgerDatabaseName()).toThrow('Sign in')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out / change account' }))
+    await screen.findByRole('button', { name: 'Sign in with Google' })
+  })
+
+  it('surfaces errors starting OAuth and preserves the login screen', async () => {
+    const { auth } = authFixture()
+    vi.mocked(auth.signIn).mockRejectedValueOnce(new Error('Provider unavailable'))
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable')
+  })
+})
