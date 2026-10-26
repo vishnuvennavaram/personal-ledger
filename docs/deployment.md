@@ -5,9 +5,9 @@
 The private GitHub repository
 [VishnuVennavaramPG/personal-ledger](https://github.com/VishnuVennavaramPG/personal-ledger)
 has been created with approval and is configured as the local `origin` remote.
-The user has approved committing and pushing the project. No Cloudflare project
-is configured; obtain approval before Cloudflare account/project creation or
-connection.
+The project has been committed and pushed to `main` with approval. No Cloudflare
+project is configured; obtain approval before Cloudflare account/project
+creation or connection.
 Do not upload ledger exports or secrets. A private repository does not make
 the deployed website or its JavaScript private.
 

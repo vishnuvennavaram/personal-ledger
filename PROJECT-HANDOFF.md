@@ -22,7 +22,7 @@ Updated: 26 October 2026.
 
 | Priority | Task | Status |
 | --- | --- | --- |
-| 1 | Private repository and automatic HTTPS deployment | Private GitHub origin configured; commit/push approved; hosting pending |
+| 1 | Private repository and automatic HTTPS deployment | Project pushed to private GitHub main; Cloudflare setup pending |
 | 2 | Verify PWA install, offline use and backup on mobile | Automated checks pass; hosted URL and physical-device checks pending |
 | 3 | Invite-only login and private cloud data | Not started; Supabase project requires approval |
 | 4 | Offline synchronization and existing-data migration | Not started |
@@ -55,9 +55,9 @@ Updated: 26 October 2026.
 - Create or identify a private GitHub repository and configure Cloudflare Pages
   to build and deploy from Git pushes. Private repository created:
   [VishnuVennavaramPG/personal-ledger](https://github.com/VishnuVennavaramPG/personal-ledger).
-  The local `origin` remote is configured, and the user has approved committing
-  and pushing the project. Confirm the remote `main` matches the local commit
-  before connecting Cloudflare Pages.
+  The local `origin` remote is configured and `main` was pushed with approval.
+  The complete app is committed; exports, secrets and generated Playwright
+  files were excluded. Cloudflare Pages has not been connected.
 - Confirm the repository visibility and hosting account with the user before
   connecting or publishing anything. Do not make the source public.
 - Verify HTTPS, deployment previews/updates, and the deployed web app.
