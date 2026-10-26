@@ -10,7 +10,9 @@ Cloudflare Pages is connected and live at
 <https://personal-ledger-883.pages.dev>; the user confirmed phone-browser access.
 The user approved committing/pushing the tested authentication changes and
 confirmed the invitation SQL and production public build variables are saved.
-Verify the new Pages deployment before treating login as live.
+The authentication build is deployed: matching production assets and the Google
+sign-in screen were verified without configuration alerts. Successful Google
+OAuth and the invitation RPC still require a live account test.
 Do not upload ledger exports or secrets. A private repository does not make
 the deployed website or its JavaScript private.
 

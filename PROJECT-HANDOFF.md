@@ -26,7 +26,7 @@ Updated: 26 October 2026.
 | --- | --- | --- |
 | 1 | Private repository and automatic HTTPS deployment | Live on Cloudflare Pages; phone-browser access confirmed |
 | 2 | Verify PWA install, offline use and backup on mobile | Earlier automated shell checks pass; physical install/update/recovery checks pending |
-| 3 | Invite-only login and private cloud data | Google gate/local isolation implemented and tested; SQL/first invitation and Pages variables user-confirmed; deployment approved, live OAuth tests pending; financial cloud RLS/storage not built |
+| 3 | Invite-only login and private cloud data | Login build deployed; production sign-in screen verified; SQL/first invitation and Pages variables user-confirmed; live OAuth tests pending; financial cloud RLS/storage not built |
 | 4 | Offline synchronization and existing-data migration | Not started |
 | 5 | WhatsApp payment/chit entry | Deferred until secure accounts and sync are ready |
 
@@ -96,6 +96,10 @@ Updated: 26 October 2026.
   The user confirmed successful remote SQL application, first invitation insert
   and production Pages public variables, and approved committing/pushing the
   login build. Live OAuth and actual Google identity fields remain unverified.
+- Authentication commit `db65f22` was pushed to `main`. Cloudflare served its
+  matching built assets and v4 service worker; the production browser showed
+  “Sign in with Google” with no configuration alerts. Actual Google login,
+  invitation RPC and account isolation still need live account testing.
 - Validation: 393 tests pass, lint and production build pass (bundle-size
   warning only). Isolated production browser checks confirm the signed-out
   screen opens no financial database, 390px layout has no horizontal overflow,
@@ -155,8 +159,8 @@ Updated: 26 October 2026.
 ## Recommended next task
 
 The user confirmed the invitation migration, first allowlist email and public
-Pages variables, and approved the authentication deployment. Push the tested
-build and verify the production login screen, then verify live Google
+Pages variables, and approved the authentication deployment. The build is live
+and the production login screen is verified. Next verify live Google
 login, denial, revocation and separate-account local data on phone/desktop.
 Financial cloud schemas, owner/membership RLS, private attachment storage and
 safe durable sync remain the next implementation milestone. Do not invite real

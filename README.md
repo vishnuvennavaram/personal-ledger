@@ -82,7 +82,7 @@ before restoring into the current account.
 See [Deployment guide](./docs/deployment.md) for Cloudflare Pages build settings,
 approval requirements, root-path assumptions and update checks.
 See [PROJECT-HANDOFF.md](./PROJECT-HANDOFF.md) for the pending tasks.
-The current pre-auth build is live at <https://personal-ledger-883.pages.dev>
-and phone access is confirmed. Apply the invitation SQL, configure Pages public
-build variables, then approve deployment and verify live Google login before
+The login build is live at <https://personal-ledger-883.pages.dev>; the production
+sign-in screen is verified. Invitation SQL and Pages public build variables are
+user-confirmed. Verify successful Google login and account isolation before
 inviting users. Financial RLS/storage and safe sync are subsequent milestones.
