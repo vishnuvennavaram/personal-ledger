@@ -4,6 +4,7 @@ import type { InsuranceInput, InsurancePayment, InsurancePolicy } from '../../ty
 import { createId, insuranceRepository } from '../../lib/db'
 import { insuranceRenewals } from '../../lib/insurance'
 import { errorMessage } from '../../lib/errors'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
@@ -112,6 +113,8 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
     setLoadError(`Could not load Insurance. ${errorMessage(reason)} Saved records have not been cleared.`)
   }).finally(() => setLoading(false)), [])
   useEffect(() => { void load() }, [load])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
   function reload() {
     setActionError('')
     setLoading(true)

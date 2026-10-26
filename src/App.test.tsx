@@ -7,6 +7,7 @@ import { DATABASE_NAME, ledgerRepository } from './lib/db'
 import type { Account, LedgerAuth } from './lib/auth'
 import { exampleInput } from './test/fixtures'
 import { todayLocal } from './lib/ledger'
+import { LEDGER_SYNC_APPLIED_EVENT } from './lib/useSyncRefresh'
 
 beforeEach(async () => { await deleteDB(DATABASE_NAME) })
 afterEach(async () => {
@@ -32,6 +33,20 @@ describe('ledger interface', () => {
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Monthly Outlook', 'SIP', 'CC', 'Chits', 'Loans', 'P2P', 'Insurance', 'Transactions',
     ])
+  })
+
+  it('refreshes the open transaction section after background sync without resetting the screen', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await screen.findByText('A fresh start for your finances')
+    await ledgerRepository.add({ ...exampleInput, description: 'Synced from cloud' })
+
+    fireEvent(window, new Event(LEDGER_SYNC_APPLIED_EVENT))
+
+    expect(await screen.findByText('Synced from cloud')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Transactions' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText('Opening your local ledger...')).not.toBeInTheDocument()
   })
 
   it('places Admin beside Transactions and keeps hard reset server-authorized', async () => {
@@ -116,6 +131,10 @@ describe('ledger interface', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
     fireEvent(window, new Event('online'))
     expect(await screen.findByRole('button', { name: 'Sync needed (2 pending)' })).toBeEnabled()
+    rerender(<App auth={auth} account={account} syncControls={{
+      ...controls, syncOverview: { ...controls.syncOverview, autoSync: true, busy: true },
+    }} />)
+    expect(screen.queryByRole('button', { name: /Syncing|Auto sync pending/ })).not.toBeInTheDocument()
     rerender(<App auth={auth} account={account} syncControls={{
       ...controls, syncOverview: { ...controls.syncOverview, pendingOperations: 0 },
     }} />)

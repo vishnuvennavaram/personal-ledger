@@ -80,7 +80,7 @@ describe('explicit cloud sync controls', () => {
     expect(window.confirm).not.toHaveBeenCalled()
     await screen.findByText(/Auto sync on/)
     expect(applied).toHaveBeenCalledOnce()
-    expect(onBusy).toHaveBeenLastCalledWith(false)
+    expect(onBusy).toHaveBeenLastCalledWith(false, false, false)
   })
 
   it('publishes pending status without syncing on mount', async () => {
@@ -97,9 +97,17 @@ describe('explicit cloud sync controls', () => {
 
   it('automatically syncs pending saves when enabled without a confirmation prompt', async () => {
     mocks.state = { enabled: true, paused: false, autoSync: true }
-    render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
+    const onBusy = vi.fn()
+    const onApplied = vi.fn()
+    const syncApplied = vi.fn()
+    window.addEventListener('ledger-sync-applied', syncApplied)
+    render(<CloudSync account={account} auth={auth} onBusy={onBusy} onApplied={onApplied} />)
     await waitFor(() => expect(mocks.run).toHaveBeenCalledOnce(), { timeout: 2000 })
     expect(window.confirm).not.toHaveBeenCalled()
+    expect(onBusy).toHaveBeenCalledWith(true, false, false)
+    expect(onApplied).not.toHaveBeenCalled()
+    expect(syncApplied).toHaveBeenCalledOnce()
+    window.removeEventListener('ledger-sync-applied', syncApplied)
   })
 
   it('surfaces automatic sync failures and keeps pending saves for retry', async () => {
@@ -134,29 +142,29 @@ describe('explicit cloud sync controls', () => {
     expect(screen.getByRole('button', { name: /Cancel only if server/ })).toBeEnabled()
     mocks.retrySetup.mockRejectedValueOnce(new Error('Connection lost'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost')
-    expect(blocked).toHaveBeenLastCalledWith(true)
-    await userEvent.click(screen.getByRole('button', { name: 'Retry first-sync setup' }))
+    expect(blocked).toHaveBeenLastCalledWith(true, true, true)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue sync' }))
     await screen.findByText(/Auto sync on/)
     expect(mocks.retrySetup).toHaveBeenCalledTimes(2)
     expect(mocks.initialize).not.toHaveBeenCalled()
     expect(window.confirm).not.toHaveBeenCalled()
-    expect(blocked).toHaveBeenLastCalledWith(false)
+    expect(blocked).toHaveBeenLastCalledWith(false, false, false)
   })
 
   it('supports resume, manual sync failure/retry, last-success display and pause without automatic uploads', async () => {
     mocks.state = { enabled: true, paused: true, lastSuccess: '2026-10-26T00:00:00Z' }
     render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
     await screen.findByText(/Last successful sync/)
-    expect(screen.getByRole('button', { name: 'Sync now / Retry' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Continue sync' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Resume manual sync' }))
     expect(mocks.run).not.toHaveBeenCalled()
     mocks.run.mockRejectedValueOnce(new Error('Offline'))
-    await userEvent.click(screen.getByRole('button', { name: 'Sync now / Retry' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue sync' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Offline')
-    await userEvent.click(screen.getByRole('button', { name: 'Sync now / Retry' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue sync' }))
     await screen.findByText(/Sync complete. 3 pending saves acknowledged/)
     await userEvent.click(screen.getByRole('button', { name: 'Pause sync' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Sync now / Retry' })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue sync' })).toBeDisabled())
     expect(mocks.run).toHaveBeenCalledTimes(2)
   })
 
@@ -165,7 +173,7 @@ describe('explicit cloud sync controls', () => {
     render(<CloudSync account={account} auth={auth} onBusy={vi.fn()} onApplied={vi.fn()} />)
     await screen.findByText(/3 pending saves/)
     setLedgerDatabaseName(null)
-    await userEvent.click(screen.getByRole('button', { name: 'Sync now / Retry' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue sync' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('locked or changed')
     expect(auth.syncToken).not.toHaveBeenCalled()
     expect(mocks.review).not.toHaveBeenCalled()

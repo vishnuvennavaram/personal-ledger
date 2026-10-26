@@ -17,6 +17,7 @@ import { InviteAdmin } from './components/InviteAdmin'
 import type { Account, LedgerAuth } from './lib/auth'
 import type { AuthGateControls } from './components/AuthGate'
 import { useOutsideDismiss } from './lib/useOutsideDismiss'
+import { useSyncRefresh } from './lib/useSyncRefresh'
 import './App.css'
 
 interface AppProps {
@@ -57,6 +58,8 @@ function App({ auth, account, syncControls }: AppProps) {
     .finally(() => {
       setLoading(false)
     }), [])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
 
   function reload() {
     setLoading(true)
@@ -183,7 +186,9 @@ function App({ auth, account, syncControls }: AppProps) {
             </button>
             {(!syncControls.syncOverview.enabled || syncControls.syncOverview.setupPending)
               && <span className="sync-quick-note">Complete first-time sync setup to turn it on.</span>}
-            {syncControls.syncOverview.pendingOperations > 0 && <button className="primary sync-quick-button"
+            {syncControls.syncOverview.pendingOperations > 0
+              && (!syncControls.syncOverview.autoSync || !online || syncControls.syncOverview.autoSyncError)
+              && <button className="primary sync-quick-button"
               disabled={!online || syncControls.syncOverview.busy}
               onClick={syncControls.openSync}>
               {syncControls.syncOverview.busy ? 'Syncing...'

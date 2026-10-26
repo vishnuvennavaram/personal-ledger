@@ -15,6 +15,7 @@ import {
   recentContributionDetailCutoff,
 } from '../../lib/equitySip'
 import { formatDate, todayLocal } from '../../lib/ledger'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { amountForInput, formatCompactRupees, formatLoanMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
 import { RecordTile } from '../../components/RecordTile'
@@ -27,12 +28,6 @@ type Dialog = 'valuation' | 'plan' | 'record' | 'skip' | 'removeContribution' | 
 
 interface Props {
   onTransactionsChanged: () => void
-}
-
-function optionalAmount(value: string, options: { allowZero?: boolean; maxRupees?: number } = {}): number | null {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  return parseAmount(trimmed, options)
 }
 
 export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
@@ -72,6 +67,8 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
   }, (reason: unknown) => {
     setLoadError(`Could not load SIP records. ${errorMessage(reason)} Saved records have not been cleared.`)
   }).finally(() => setLoading(false)), [])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
 
   useEffect(() => { void load() }, [load])
 
@@ -151,8 +148,9 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     setError('')
     setNotice('')
     try {
+      if (!currentValue.trim()) throw new Error('Enter the current portfolio valuation.')
       const saved = await equitySipRepository.savePortfolio({
-        current_value_paise: optionalAmount(currentValue, { allowZero: true }),
+        current_value_paise: parseAmount(currentValue, { allowZero: true }),
         valuation_date: valuationDate || null,
         annual_growth_percent: Number(projectionGrowthDraft),
         funds: portfolio?.funds ?? [],
@@ -178,10 +176,13 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     setError('')
     setNotice('')
     try {
+      if (fundDrafts.some((fund) => !fund.monthlyAmount.trim())) {
+        throw new Error('Enter a SIP amount for every fund.')
+      }
       const funds: EquityFund[] = fundDrafts.map((fund) => ({
         id: fund.id,
         name: fund.name.trim(),
-        monthly_amount_paise: optionalAmount(fund.monthlyAmount, { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
+        monthly_amount_paise: parseAmount(fund.monthlyAmount, { allowZero: true, maxRupees: MAX_SIP_AMOUNT_PAISE / 100 }),
         annual_growth_percent: Number(fund.growthRate),
         skipped_months: portfolio?.funds.find((saved) => saved.id === fund.id)?.skipped_months ?? [],
       }))
@@ -540,9 +541,9 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
           <fieldset disabled={busy}>
             <div className="equity-fields">
               <div>
-                <label htmlFor="equity-current-value">Portfolio valuation (INR)</label>
+                <label htmlFor="equity-current-value">Portfolio valuation (INR) *</label>
                 <AmountInput id="equity-current-value" inputMode="decimal" value={currentValue}
-                  onChange={(event) => setCurrentValue(event.target.value)} placeholder="Optional" />
+                  onChange={(event) => setCurrentValue(event.target.value)} placeholder="Required" required />
               </div>
               <div>
                 <label htmlFor="equity-valuation-date">Date</label>
@@ -582,10 +583,10 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
                       onChange={(event) => setFundDrafts((current) => current.map((item) =>
                         item.id === fund.id ? { ...item, name: event.target.value } : item))} />
                     <AmountInput id={`equity-fund-sip-${fund.id}`} aria-label="SIP amount"
-                      inputMode="decimal" value={fund.monthlyAmount}
+                      inputMode="decimal" value={fund.monthlyAmount} required
                       onChange={(event) => setFundDrafts((current) => current.map((item) =>
                         item.id === fund.id ? { ...item, monthlyAmount: event.target.value } : item))}
-                      placeholder="Optional" />
+                      placeholder="Required" />
                     <input id={`equity-fund-return-${fund.id}`} aria-label="Returns (%)"
                       type="number" min="-100" max="100" step="0.1" value={fund.growthRate}
                       onChange={(event) => setFundDrafts((current) => current.map((item) =>

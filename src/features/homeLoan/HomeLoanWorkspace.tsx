@@ -4,6 +4,7 @@ import type { HomeLoan, HomeLoanInput, HomeLoanPartPayment, HomeLoanReset } from
 import { createId, homeLoanRepository, personalLoanRepository } from '../../lib/db'
 import { calculateHomeLoan } from '../../lib/homeLoan'
 import { errorMessage } from '../../lib/errors'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { loanAnniversary, parseRate } from '../../lib/loans'
 import { amountForInput, formatCompactRupees, formatMoney, parseAmount } from '../../lib/money'
@@ -156,6 +157,8 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
     setStorageError(`Could not load ${title}. ${errorMessage(reason)} Saved records have not been cleared.`)
   }).finally(() => setLoading(false)), [onTransactionsChanged, repository, title])
   useEffect(() => { void load() }, [load])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
 
   function reload() {
     setNotice('')

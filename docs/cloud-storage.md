@@ -54,9 +54,11 @@ ID and local checkpoint, and locks editing until complete. If it fails after
 staging, retry the same operation; never discard its ID or pending queue.
 
 A successful first sync turns on Auto sync. The top **Auto sync** control can
-turn it off; when off, pending work remains for **Sync now / Retry**. When on,
+turn it off; when off, use **Continue sync** to send pending work manually. If a
+sync fails, continue the same sync after reconnecting. When Auto sync is on,
 saved queue changes sync after a short delay, on app reopen/refocus, and after
-reconnect.
+reconnect. Background sync refreshes the open section without resetting the
+screen.
 Automatic runs wait while an edit dialog is open. An exact server receipt is
 required before a queue item is acknowledged. Network, validation, account or
 local-storage errors retain pending work and are shown in the app.
@@ -96,10 +98,11 @@ or sign-in, or remove downloaded exports. It is blocked while sync is running
 or first-sync setup is unresolved. The user must type `ERASE`.
 
 Explicit **Sign out** warns and then erases this account's browser-local ledger,
-attachments, pending saves and sync setup before signing out. It does not
-delete cloud data or downloaded exports; open form changes are also discarded.
-Canceling the warning keeps the user signed in and preserves local data. Sign
-out is unavailable during sync or an unresolved first-sync setup.
+attachments, pending saves and sync setup before signing out, including records
+that have never been uploaded. It does not delete cloud data or downloaded
+exports; open form changes are also discarded. Canceling the warning keeps the
+user signed in and preserves local data. Sign out is unavailable during sync or
+an unresolved first-sync setup.
 
 ## Verification before rollout
 

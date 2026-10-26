@@ -4,6 +4,7 @@ import { createSyncControlRepository, syncSetupRepository } from '../lib/db'
 import type { SyncControl, SyncSetupStatus } from '../lib/db'
 import { createSyncController, withAccountSyncLock } from '../lib/syncController'
 import { createSyncTransport } from '../lib/sync'
+import { LEDGER_SYNC_APPLIED_EVENT } from '../lib/useSyncRefresh'
 import { isCurrentLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import { errorMessage } from '../lib/errors'
 
@@ -22,7 +23,7 @@ export function CloudSync({
 }: {
   auth: LedgerAuth
   account: Account
-  onBusy: (busy: boolean) => void
+  onBusy: (busy: boolean, suspendLedger?: boolean, showStatus?: boolean) => void
   onApplied: () => void
   onOverview?: (overview: CloudSyncOverview) => void
 }) {
@@ -75,6 +76,7 @@ export function CloudSync({
   async function perform(action: 'sync' | 'cancel' | 'automatic-setup', automatic = false) {
     if (busyRef.current || (automatic && stopped.current)) return
     const replacesLocal = ['sync', 'automatic-setup'].includes(action)
+    const suspendLedger = action === 'automatic-setup' || !automatic
     if (replacesLocal && !automatic && !window.confirm(
       `${action === 'sync' ? 'Sync saved records now?' : `Complete first sync for ${account.email}? Cloud records will stay, and only pending saved changes will be applied. Other device-only records will stay on this device.`} Unsaved forms will close. Continue?`,
     )) return
@@ -84,7 +86,7 @@ export function CloudSync({
     setError('')
     setMessage('')
     if (automatic) setAutoSyncError('')
-    if (replacesLocal) onBusy(true)
+    if (replacesLocal) onBusy(true, suspendLedger, !automatic || action === 'automatic-setup')
     let succeeded = false
     try {
       await withAccountSyncLock(account.id, async () => {
@@ -100,8 +102,9 @@ export function CloudSync({
           setMessage('Server confirmed setup never committed and blocked its operation ID. Local ledger and pending saves are unchanged.')
         } else {
           const result = await engine.run()
-          setMessage(`Sync complete. ${result.uploaded} pending saves acknowledged. Ledger reloaded.`)
-          onApplied()
+          setMessage(`Sync complete. ${result.uploaded} pending saves acknowledged.`)
+          if (automatic) window.dispatchEvent(new Event(LEDGER_SYNC_APPLIED_EVENT))
+          else onApplied()
         }
       })
       if (action === 'sync') setAutoSyncError('')
@@ -117,11 +120,11 @@ export function CloudSync({
         try {
           stopped.current = false
           const next = await refresh()
-          onBusy(Boolean(next.setup))
+          onBusy(Boolean(next.setup), Boolean(next.setup), Boolean(next.setup))
         } catch (reason) {
           setError((previous) => `${previous ? `${previous} ` : ''}Could not refresh sync state. ${errorMessage(reason)}`)
           // Fail closed if the local activation state cannot be read.
-          onBusy(true)
+          onBusy(true, suspendLedger, !automatic || action === 'automatic-setup')
         }
         setBusy(false)
         busyRef.current = false
@@ -243,7 +246,7 @@ export function CloudSync({
       await control.pause(paused)
       stopped.current = false
       await refresh()
-      setMessage(paused ? 'Sync paused. Pending saves stay on this device.' : 'Manual sync enabled. Use Sync now / Retry, or turn on Auto sync.')
+      setMessage(paused ? 'Sync paused. Pending saves stay on this device.' : 'Manual sync enabled. Use Continue sync, or turn on Auto sync.')
     } catch (reason) { setError(errorMessage(reason)) }
   }
 
@@ -264,28 +267,24 @@ export function CloudSync({
 
   return <section className="sync-setup" aria-label="Cloud synchronization">
     <h2>Cloud synchronization</h2>
-    <p role="status">{busy ? state.enabled ? 'Syncing saved changes...' : 'Preparing cloud sync from your cloud data...' : state.setup ? 'First-sync setup pending. Editing is locked until retry or safe cancellation.' : !state.enabled ? 'Sync off' : state.paused ? 'Sync paused' : state.autoSync ? 'Auto sync on' : 'Manual sync ready'}
+    <p role="status">{busy ? state.enabled ? 'Syncing saved changes...' : 'Preparing cloud sync from your cloud data...' : state.setup ? 'First-sync setup pending. Continue sync or safely cancel to unlock editing.' : !state.enabled ? 'Sync off' : state.paused ? 'Sync paused' : state.autoSync ? 'Auto sync on' : 'Manual sync ready'}
       {counts && ` | ${counts.pendingOperations} pending saves (last check)`}
       {state.lastSuccess && ` | Last successful sync: ${new Date(state.lastSuccess).toLocaleString()}`}</p>
     <p>{state.autoSync ? 'Saved changes sync automatically when online.' : 'Auto sync uploads are off.'} First setup runs after login: cloud data is kept, queued local changes are applied, and unqueued device-only records stay on this device. Cloud records are private to this account, not end-to-end encrypted. The last server-accepted save wins; a late offline upload can replace a newer value.</p>
     {!state.enabled && !state.setup && <button className="secondary" disabled={busy}
-      onClick={() => void perform('automatic-setup', true)}>Retry cloud sync setup</button>}
+      onClick={() => void perform('automatic-setup', true)}>Prepare cloud sync</button>}
     {state.setup && <>
-      <p>Setup is waiting to finish. The app retries the same saved operation after reconnecting. Editing is paused until setup finishes or is safely canceled.</p>
-      <button disabled={busy} onClick={() => void perform('automatic-setup', true)}>Retry first-sync setup</button>
+      <p>Setup is waiting to finish. The app continues the same saved operation after reconnecting. Editing is paused until setup finishes or is safely canceled.</p>
+      <button disabled={busy} onClick={() => void perform('automatic-setup', true)}>Continue sync</button>
       <button disabled={busy} onClick={() => void perform('cancel')}>Cancel only if server confirms no commit</button>
     </>}
     {state.enabled && <>
       <button disabled={!state.paused || busy} onClick={() => void pause(false)}>Resume manual sync</button>
       <button disabled={state.paused} onClick={() => void pause(true)}>Pause sync</button>
-      <button className="primary" disabled={busy || state.paused} onClick={() => void perform('sync')}>Sync now / Retry</button>
+      <button className="primary" disabled={busy || state.paused} onClick={() => void perform('sync')}>Continue sync</button>
       <button className="secondary" disabled={busy} aria-pressed={state.autoSync ?? false}
         onClick={() => void setAutomatic(!state.autoSync)}>{state.autoSync ? 'Turn Auto sync off' : 'Turn Auto sync on'}</button>
     </>}
-    <button disabled={busy} onClick={() => {
-      stopped.current = false
-      void refresh().then((next) => onBusy(Boolean(next.setup))).catch((reason: unknown) => setError(errorMessage(reason)))
-    }}>Refresh sync status</button>
     {error && <p role="alert" className="error">{error} No pending save is discarded without a validated acknowledgment or confirmed setup.</p>}
     {message && <p role="status">{message}</p>}
   </section>

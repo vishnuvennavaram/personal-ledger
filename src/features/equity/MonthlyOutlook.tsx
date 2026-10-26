@@ -9,6 +9,7 @@ import { calculateHomeLoan } from '../../lib/homeLoan'
 import { chitSchedule } from '../../lib/chits'
 import { insuranceReminders, insuranceRenewals } from '../../lib/insurance'
 import { cardMonthOffset } from '../../lib/cards'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { MonthlyOutflowTrends } from './MonthlyOutflowTrends'
 import './equity.css'
 
@@ -42,6 +43,8 @@ export function MonthlyOutlook() {
       setLoadError(`Could not load monthly projections. ${errorMessage(reason)} Saved records have not been cleared.`)
     }).finally(() => setLoading(false)), [])
   useEffect(() => { void load() }, [load])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
   function reload() {
     manualMonth.current = false
     setTrendsOpen(false)

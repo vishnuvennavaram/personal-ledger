@@ -34,6 +34,8 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   const [actionError, setActionError] = useState('')
   const pageUserId = useRef<string | null>(null)
   const [syncBusy, setSyncBusy] = useState(false)
+  const [ledgerSuspended, setLedgerSuspended] = useState(false)
+  const [syncStatusVisible, setSyncStatusVisible] = useState(false)
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const syncApplied = useCallback(() => setLedgerVersion((value) => value + 1), [])
   const [syncOverview, setSyncOverview] = useState<CloudSyncOverview>({
@@ -61,6 +63,11 @@ export function AuthGate({ auth, children }: AuthGateProps) {
   }, [])
   const openSync = useCallback(() => setSyncOpen(true), [])
   const syncControl = useMemo(() => createSyncControlRepository(), [])
+  const updateSyncBusy = useCallback((nextBusy: boolean, suspendLedger = nextBusy, showStatus = nextBusy) => {
+    setSyncBusy(nextBusy)
+    setLedgerSuspended(suspendLedger)
+    setSyncStatusVisible(showStatus)
+  }, [])
   const setAutoSync = useCallback(async (enabled: boolean) => {
     const next = await syncControl.setAutomatic(enabled)
     setSyncOverview((previous) => ({
@@ -213,9 +220,11 @@ export function AuthGate({ auth, children }: AuthGateProps) {
       setActionError('Finish synchronization or safely resolve the pending first-sync setup before signing out and erasing local data.')
       return
     }
-    if (!window.confirm('Sign out and permanently erase this account’s local records, attachments, pending saves and sync setup from this browser, including unsynced data? Any open form changes will also be discarded. Cloud data, your account and downloaded exports will not be changed.')) return
+    if (!window.confirm('Sign out and permanently erase this account’s local records, attachments, pending saves and sync setup from this browser, including records that have never been uploaded? Any open form changes will also be discarded. Cloud data, your account and downloaded exports will not be changed. Cancel to keep this browser data and stay signed in.')) return
     setBusy(true)
     setSyncBusy(true)
+    setLedgerSuspended(true)
+    setSyncStatusVisible(true)
     setLogoutProcessing(true)
     setActionError('')
     let erased = false
@@ -236,6 +245,8 @@ export function AuthGate({ auth, children }: AuthGateProps) {
     } finally {
       setBusy(false)
       setSyncBusy(false)
+      setSyncStatusVisible(false)
+      if (!erased) setLedgerSuspended(false)
       setLogoutProcessing(false)
     }
   }
@@ -386,16 +397,16 @@ export function AuthGate({ auth, children }: AuthGateProps) {
             <h2 id="sync-dialog-title">Sync</h2>
             <button className="text-button" aria-label="Close sync controls" onClick={() => setSyncOpen(false)}>Close</button>
           </div>
-          <CloudSync auth={auth} account={access.account} onBusy={setSyncBusy} onApplied={syncApplied}
+          <CloudSync auth={auth} account={access.account} onBusy={updateSyncBusy} onApplied={syncApplied}
             onOverview={updateSyncOverview} />
         </dialog>
-        {syncBusy && <p className="account-sync-lock" role="status">
+        {(syncStatusVisible || logoutProcessing) && syncBusy && <p className="account-sync-lock" role="status">
           {logoutProcessing
             ? 'Erasing this account’s local data before signing out...'
             : <>Ledger is syncing with cloud. First sync keeps cloud data, then applies queued local changes. <button className="text-button" onClick={openSync}>Open sync controls</button></>}
         </p>}
         <div key={access.account.id}>
-          {syncBusy ? null : <div key={ledgerVersion}>
+          {ledgerSuspended ? null : <div key={ledgerVersion}>
             {typeof children === 'function'
               ? children(access.account, { syncOverview, openSync, setAutoSync })
               : children}

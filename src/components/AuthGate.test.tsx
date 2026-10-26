@@ -7,7 +7,10 @@ import { getLedgerDatabaseName, userDatabaseName } from '../lib/storageScope'
 import { createLedgerRepository } from '../lib/db'
 import { exampleInput } from '../test/fixtures'
 
-vi.mock('./CloudSync', () => ({ CloudSync: () => null }))
+vi.mock('./CloudSync', () => ({
+  CloudSync: ({ onBusy }: { onBusy: (busy: boolean, suspendLedger?: boolean, showStatus?: boolean) => void }) =>
+    <button onClick={() => onBusy(true, false, false)}>Start background sync</button>,
+}))
 
 const alice: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'alice@example.com' }
 const bob: Account = { id: '00000000-0000-4000-8000-000000000002', email: 'bob@example.com' }
@@ -66,7 +69,8 @@ describe('invite-only login gate', () => {
     await repository.add(exampleInput)
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('including unsynced data'))
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('records that have never been uploaded'))
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Cancel to keep this browser data and stay signed in'))
     expect(auth.signOut).not.toHaveBeenCalled()
     expect(await repository.list()).toHaveLength(1)
 
@@ -99,6 +103,21 @@ describe('invite-only login gate', () => {
     await userEvent.type(screen.getByLabelText('Draft'), 'unsaved')
     await userEvent.click(screen.getByRole('button', { name: 'Refresh ledger' }))
     expect(screen.getByLabelText('Draft')).toHaveValue('initial')
+  })
+
+  it('keeps the current ledger visible during background sync', async () => {
+    const { auth } = authFixture(alice)
+    render(<AuthGate auth={auth}>{(_account, controls) => <>
+      <p>Current ledger screen</p>
+      <button onClick={controls.openSync}>Open sync controls</button>
+    </>}</AuthGate>)
+    await screen.findByText('Current ledger screen')
+    await userEvent.click(screen.getByRole('button', { name: 'Open sync controls' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Start background sync' }))
+
+    expect(screen.getByText('Current ledger screen')).toBeInTheDocument()
+    expect(screen.queryByText(/Ledger is syncing with cloud/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeDisabled()
   })
 
   it('deletes only server data after explicit confirmation and leaves the account signed in', async () => {

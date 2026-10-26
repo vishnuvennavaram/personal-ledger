@@ -38,12 +38,14 @@ First cloud sync starts automatically after login; Auto sync can be turned off.
   records stay on that device. First sync prepares automatically after login.
 - Auto sync turns on after first sync and uploads saved changes when online,
   after reconnect, or when reopening the app. Turn it off with the top **Auto
-  sync** control; pending saves then stay local until you use **Sync now / Retry**.
-  Failed uploads keep pending saves and show an error.
+  sync** control; use **Continue sync** to send pending saves manually. If a
+  sync fails, continue the same sync after reconnecting; pending saves stay
+  local until the server confirms them. Background sync refreshes the open
+  section without resetting the screen.
 - **Sign out** warns, then erases this account's local records, attachments,
-  pending saves and sync setup before signing out. Unsaved forms are discarded.
-  Cloud data and downloaded exports remain unchanged. Cancel the warning to
-  keep local data and stay in.
+  pending saves and sync setup before signing out, including records that have
+  never been uploaded. Unsaved forms are discarded. Cloud data and downloaded
+  exports remain unchanged. Cancel the warning to keep local data and stay in.
 
 ## Run locally
 

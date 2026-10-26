@@ -4,6 +4,7 @@ import type { Chit, ChitInput } from '../../types/chit'
 import { chitRepository } from '../../lib/db'
 import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
 import { errorMessage } from '../../lib/errors'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
@@ -269,6 +270,8 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
     setLoadError(`Could not load Chits. ${errorMessage(reason)} Saved records have not been cleared.`)
   }).finally(() => setLoading(false)), [onTransactionsChanged])
   useEffect(() => { void load() }, [load])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
   function reload() {
     setNotice('')
     setLoading(true)

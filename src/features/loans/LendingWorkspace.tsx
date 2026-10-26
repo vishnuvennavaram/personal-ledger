@@ -4,6 +4,7 @@ import type { Loan, LoanInput } from '../../types/loan'
 import { RecordTile } from '../../components/RecordTile'
 import { loanRepository } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, isValidDate, todayLocal } from '../../lib/ledger'
 import { calculateLoan, completedLoanMonths } from '../../lib/loans'
 import { formatLoanMoney } from '../../lib/money'
@@ -107,6 +108,8 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     window.addEventListener('ledger-storage-blocked', blocked)
     return () => window.removeEventListener('ledger-storage-blocked', blocked)
   }, [load])
+  const refreshAfterSync = useCallback(() => { void load() }, [load])
+  useSyncRefresh(refreshAfterSync)
 
   async function save(input: LoanInput) {
     const saved = await loanRepository.save(input, editor?.loan)

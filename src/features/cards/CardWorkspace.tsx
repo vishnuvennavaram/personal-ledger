@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { CardPayment, CreditCard } from '../../types/card'
 import { cardRepository } from '../../lib/db'
@@ -8,6 +8,7 @@ import { amountForInput, formatMoney, groupAmount, parseAmount } from '../../lib
 import { AmountInput } from '../../components/AmountInput'
 import { LoanDialog } from '../loans/LoanForms'
 import { cardMonthlyAverage, cardMonthLabel, cardMonthOffset, MAX_CARD_PAYMENT_PAISE } from '../../lib/cards'
+import { useSyncRefresh } from '../../lib/useSyncRefresh'
 
 export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
   const [data, setData] = useState<{ cards: CreditCard[]; payments: CardPayment[] }>({ cards: [], payments: [] })
@@ -37,19 +38,21 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
     ).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [month])
-  async function reload(reset = false) {
+  const reload = useCallback(async (reset = false, silent = false) => {
     if (reset) {
       setVisibleMonths(6)
       setHistoryError('')
       setNotice('')
       setError('')
     }
-    setLoading(true)
+    if (!silent) setLoading(true)
     setLoadError('')
     try { setData(await cardRepository.list({ from: cardMonthOffset(month, 1 - (reset ? 12 : Math.max(12, visibleMonths))), to: month })) }
     catch (reason) { setLoadError(`Could not load cards. ${errorMessage(reason)}`) }
-    finally { setLoading(false) }
-  }
+    finally { if (!silent) setLoading(false) }
+  }, [month, visibleMonths])
+  const refreshAfterSync = useCallback(() => { void reload(false, true) }, [reload])
+  useSyncRefresh(refreshAfterSync)
   async function loadPaymentMonth(selectedMonth: string) {
     if (!/^\d{4}-\d{2}$/.test(selectedMonth) || selectedMonth > month) return
     const sequence = ++paymentLoadSequence.current
