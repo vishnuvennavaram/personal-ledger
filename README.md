@@ -26,10 +26,10 @@ First cloud sync starts automatically after login; Auto sync can be turned off.
 - The Backup control opens export options. CSV and print-to-PDF reports are
   unencrypted and not restorable; loan attachment contents are not included.
 - An account owner can delete their server records, sync receipts and
-  attachments from Access. Migration 009 is applied; test with a dedicated
-  account and disposable data before relying on the flow. This does not delete
-  local browser data, the account or downloaded exports, and cannot delete
-  another person's data.
+  attachments from Access. Migration 009 is applied and the owner-only deletion
+  flow has been tested with disposable data. This does not delete local browser
+  data, the account or downloaded exports, and cannot delete another person's
+  data.
 - **Erase** in Access removes this account's records, attachments, pending saves
   and sync setup from this browser only. It does not affect cloud data, sign-in
   or downloaded exports. Type `ERASE` to confirm; this cannot be undone.
@@ -83,4 +83,4 @@ npm run build
   Never clear browser storage to work around an upgrade issue.
 
 See [deployment](./docs/deployment.md), [cloud storage and sync](./docs/cloud-storage.md),
-and [PROJECT-HANDOFF.md](./PROJECT-HANDOFF.md) for operational details.
+and [authentication](./docs/authentication.md) for operational details.

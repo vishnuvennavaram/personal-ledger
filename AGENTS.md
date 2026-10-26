@@ -1,7 +1,7 @@
 # Agent Guidelines
 
-- Read [PROJECT-HANDOFF.md](./PROJECT-HANDOFF.md) before starting project work;
-  consult [README.md](./README.md) for setup and user-facing behavior.
+- Read [README.md](./README.md) before starting project work for setup and
+  user-facing behavior; consult relevant files under `docs/` for operations.
 - Preserve existing browser data. Never clear storage, upload ledger records,
   expose the repository publicly, provision cloud resources, or incur costs
   without explicit user approval.
@@ -16,5 +16,5 @@
   behavior; add or update focused tests for behavior changes.
 - Before finishing code changes, run the relevant checks; the project commands
   are `npm test`, `npm run lint`, and `npm run build`.
-- Update the handoff when a roadmap decision, milestone status, or next step
-  changes. Avoid duplicating its roadmap here.
+- Keep project documentation concise and update directly related docs when
+  behavior or operational guidance changes.

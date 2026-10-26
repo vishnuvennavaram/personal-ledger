@@ -14,6 +14,7 @@ describe('Equity SIP interface', () => {
     render(<App />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'SIP' }))
+    expect(screen.getByText('Update portfolio value yearly; estimates add recorded SIPs, not market gains or losses.')).toBeInTheDocument()
     await screen.findByText('No SIP payments recorded in the past 12 months.')
     await user.click(screen.getByRole('button', { name: 'Edit SIP plan' }))
     const sipPlanDialog = screen.getByRole('dialog', { name: 'SIP Plan' })

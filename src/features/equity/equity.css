@@ -1,6 +1,7 @@
 .equity-workspace .welcome { flex-direction: row; }
 .equity-workspace .welcome h1 { margin: 0; }
 .equity-workspace .welcome p { margin-bottom: 0; }
+.equity-workspace .welcome .equity-valuation-reminder { margin: 3px 0 0; color: #69766d; font-size: .75rem; }
 .equity-workspace .welcome > button { width: auto; flex-shrink: 0; }
 .equity-panel { margin-top: 16px; }
 .equity-panel > h2 { margin-top: 0; }
