@@ -466,8 +466,8 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
             </div>
             <div className="equity-fund-settings">
               <div className="section-heading">
-                <div><h3>Funds and monthly SIP plans</h3><p className="loan-muted">Leave a planned amount blank for a fund with no regular SIP. Edit projection growth assumptions from Portfolio estimation.</p></div>
-                <button className="secondary" type="button" onClick={addFund}>Add fund</button>
+                <h3>SIP Funds</h3>
+                <button className="primary" type="button" onClick={addFund}>Add fund</button>
               </div>
               {!fundDrafts.length && <p>No funds yet. Add a fund and optionally set its monthly SIP amount.</p>}
               {fundDrafts.map((fund, index) => (
@@ -484,7 +484,6 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
                       onChange={(event) => setFundDrafts((current) => current.map((item) =>
                         item.id === fund.id ? { ...item, monthlyAmount: event.target.value } : item))}
                       placeholder="No regular SIP" />
-                    <small className="loan-muted">Optional; ₹0 to ₹5,00,000</small>
                   </div>
                   {portfolio?.funds.some((item) => item.id === fund.id) && <button className="equity-icon-button danger" type="button"
                     aria-label={`Delete fund ${fund.name}`} title="Delete fund" disabled={busy} onClick={() => setFundToDelete(fund.id)}>
