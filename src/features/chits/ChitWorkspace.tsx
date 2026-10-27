@@ -24,6 +24,14 @@ function formatChitMonth(month: string) {
     .format(new Date(`${month}-01T00:00:00Z`)).replace(/\s+/g, '-')
 }
 
+function PayoutDueIcon({ month }: { month: string }) {
+  const label = `Projected payout due ${formatChitMonth(month)}`
+  return <span className="chit-payout-due-icon" role="img" aria-label={label} title={label}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3 9h18m-9 1v6m-2-2 2 2 2-2" /></svg>
+  </span>
+}
+
 function ChitForm({ chit, busy, onSave }: {
   chit?: Chit; busy: boolean; onSave: (input: ChitInput) => Promise<void>
 }) {
@@ -261,6 +269,9 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
   const [selectedId, setSelectedId] = useState('')
   const calendarMonth = todayLocal().slice(0, 7)
   const payoutForecast = chitPayoutForecast(chits)
+  const upcomingProjectedPayoutMonths = new Set(payoutForecast
+    .filter((group) => group.entries.some((chit) => chit.expected_payout_paise !== undefined))
+    .map((group) => group.month))
   const expectedPayoutTotal = chits.reduce((sum, chit) =>
     sum + BigInt(chit.expected_payout_paise ?? 0), 0n)
   const chitsWithExpectedPayout = chits.filter((chit) => chit.expected_payout_paise !== undefined).length
@@ -325,41 +336,27 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
     {loading ? <p role="status">Opening chits...</p> : loadError ? <p className="error" role="alert">
       {loadError} <button className="text-button" onClick={reload}>Retry loading</button>
     </p> : <>
-      {!selected && payoutForecast.length > 0 && <section className="card equity-panel" aria-label="Upcoming chit payouts">
-        <h2>Projected payouts</h2>
-        {payoutForecast.map((group) => <div className="chit-payout-month" key={group.month}>
-          <h3>{new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-            .format(new Date(`${group.month}-01T00:00:00Z`))} - {group.entries.map((chit, index) => <span key={index}>
-              {index > 0 && ' + '}
-              {chit.expected_payout_paise === undefined
-                ? <span className="loan-muted">Payout not entered</span>
-                : <strong>{formatLoanMoney(chitNetPayout(chit.expected_payout_paise, chit.expected_charges_paise ?? 0))}</strong>}
-              {' '}({chit.name})
-            </span>)}</h3>
-        </div>)}
-      </section>}
-      {!selected && <div className="chit-section-actions chit-management-toolbar" role="group" aria-label="Chit management actions">
+      {!selected && <section className="chit-total-section" aria-label="Total chits">
+        <div className="chit-section-actions" role="group" aria-label="Chit management actions">
           <button className="primary" onClick={() => { setNotice(''); setEditor({ kind: 'edit' }) }}>Add</button>
           <button className="secondary" disabled={!chits.length}
             onClick={() => { setManagementId(''); setManagement('edit') }}>Edit</button>
           <button className="secondary record-delete-trigger" disabled={!chits.length}
             onClick={() => { setManagementId(''); setManagement('delete') }}>Delete</button>
-      </div>}
-      {!selected && !chits.length && <p>No chits yet. Add a chit name and number of months, then fill its EMI table.</p>}
-      {!selected && <section className="card chit-total-card" aria-label="Total chits">
-        <h2>Total chits</h2>
-        <div className="chit-total-metric">
-          <span>Full chit amount (INR)</span>
-          <strong>{formatLoanMoney(expectedPayoutTotal)}</strong>
         </div>
-        {chitsWithExpectedPayout < chits.length && <p className="chit-total-note">
-          Expected payout entered for {chitsWithExpectedPayout} of {chits.length} chits.
-        </p>}
+        {!chits.length && <p className="chit-empty-state">No chits yet. Add a chit name and number of months, then fill its EMI table.</p>}
+        <RecordTile className="chit-record-tile chit-total-card" title="Total chits"
+          amountLabel="Full chit amount" amount={formatLoanMoney(expectedPayoutTotal)} metadata={null}
+          details={chitsWithExpectedPayout < chits.length && <p className="chit-total-note">
+            Expected payout entered for {chitsWithExpectedPayout} of {chits.length} chits.
+          </p>} />
       </section>}
       {!selected && <div className="chit-tile-list">{chits.map((chit) => {
         const rows = chitSchedule(chit)
         const completed = rows.filter((row) => row.month <= chit.posted_through).length
         const nextInstallment = rows.find((row) => row.month > chit.posted_through)
+        const payoutNear = upcomingProjectedPayoutMonths.has(chit.end_month) && chit.expected_payout_paise !== undefined
+        const showPayoutIcon = payoutNear && completed >= rows.length - 1
         return <RecordTile key={chit.id} className="chit-record-tile" title={chit.name}
           onSelect={() => setSelectedId(chit.id)}
           amountLabel={nextInstallment ? `Next pay · ${formatChitMonth(nextInstallment.month)}` : 'Next pay'}
@@ -376,14 +373,18 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
             </strong></div>
             <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
           </>}
-          details={<div className="record-tile-detail"><span>Months completed / total</span>
-            <strong>{completed} / {rows.length}</strong></div>}
+          details={<div className="record-tile-detail chit-completion-detail"><span>Months completed / total</span>
+            <strong>{completed} / {rows.length}</strong>
+            {showPayoutIcon && <PayoutDueIcon month={chit.end_month} />}
+          </div>}
         />
       })}</div>}
       {selected && (() => {
         const rows = chitSchedule(selected)
         const completed = rows.filter((row) => row.month <= selected.posted_through).length
         const nextInstallment = rows.find((row) => row.month > selected.posted_through)
+        const payoutNear = upcomingProjectedPayoutMonths.has(selected.end_month) && selected.expected_payout_paise !== undefined
+        const showPayoutIcon = payoutNear && completed >= rows.length - 1
         return <section className="chit-detail" aria-label={selected.name}>
           <RecordTile className="chit-record-tile chit-detail-summary" title={selected.name}
             leadingAction={<button className="secondary loan-back-button" aria-label="Back to all chits" onClick={() => setSelectedId('')}>
@@ -403,8 +404,10 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
               </strong></div>
               <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
             </>}
-            details={<div className="record-tile-detail"><span>Months completed / total</span>
-              <strong>{completed} / {rows.length}</strong></div>}
+            details={<div className="record-tile-detail chit-completion-detail"><span>Months completed / total</span>
+              <strong>{completed} / {rows.length}</strong>
+              {showPayoutIcon && <PayoutDueIcon month={selected.end_month} />}
+            </div>}
           />
           <section className="card equity-panel chit-monthly-payments" aria-label="Monthly chit payments">
             <h2>Monthly payments</h2>

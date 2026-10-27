@@ -31,7 +31,7 @@ async function openCloseFlow(chitName: string) {
 }
 
 describe('Chits workspace', () => {
-  it('shows net payout forecasts by completion month without posting income', async () => {
+  it('shows payout markers only when the final installment is next or complete', async () => {
     await chitRepository.save(chitInput({
       name: 'October maturity', end_month: '2026-10', expected_payout_paise: 5000000, expected_charges_paise: 200000,
     }))
@@ -39,22 +39,24 @@ describe('Chits workspace', () => {
     await chitRepository.save(chitInput({ name: 'Second December', end_month: '2026-12', expected_payout_paise: 2072000 }))
     await chitRepository.save(chitInput({ name: 'January maturity', end_month: '2027-01', expected_payout_paise: 2000000 }))
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
-    const forecast = await screen.findByRole('region', { name: 'Upcoming chit payouts' })
-    expect(forecast).toHaveTextContent('Oct 2026 - ₹48,000')
-    expect(forecast).toHaveTextContent('Dec 2026 - ₹10,000')
-    expect(within(forecast).getByRole('heading', { name: /Dec 2026 - ₹10,000 \(December maturity\)\s*\+ ₹20,720 \(Second December\)/ })).toBeInTheDocument()
-    expect(within(forecast).queryByRole('list')).not.toBeInTheDocument()
-    expect(forecast).not.toHaveTextContent('Income requires approved closure')
-    expect(forecast).not.toHaveTextContent('January maturity')
-    const total = screen.getByRole('region', { name: 'Total chits' })
-    expect(total).toHaveTextContent('Full chit amount (INR)')
+    const total = await screen.findByRole('region', { name: 'Total chits' })
+    expect(screen.queryByRole('region', { name: 'Upcoming chit payouts' })).not.toBeInTheDocument()
+    expect(total).toHaveTextContent('Full chit amount')
     expect(total).toHaveTextContent('₹1,00,720')
+    expect(within(total).getByRole('heading', { name: 'Total chits' }).closest('.chit-total-card')).not.toBeNull()
+    expect(within(total).getByText('Full chit amount').closest('.record-tile-amount')).not.toBeNull()
+    expect(within(total).getByRole('article', { name: 'Total chits' })).toHaveClass('record-tile')
+    expect(within(total).getByRole('article', { name: 'Total chits' })
+      .querySelector('[aria-label="Chit management actions"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Your chits' })).not.toBeInTheDocument()
     const october = screen.getByRole('article', { name: 'October maturity' })
+    expect(within(october).queryByRole('img', { name: 'Projected payout due Oct-26' })).not.toBeInTheDocument()
+    const january = screen.getByRole('article', { name: 'January maturity' })
+    expect(within(january).queryByRole('img', { name: /Projected payout coming/ })).not.toBeInTheDocument()
     expect(october).toHaveTextContent('Total amount:₹50,000')
     expect(october).toHaveTextContent('Total months:3')
     expect(october).toHaveTextContent('0 / 3')
-    expect(screen.getByRole('group', { name: 'Chit management actions' })).toHaveTextContent('AddEditDelete')
+    expect(within(total).getByRole('group', { name: 'Chit management actions' })).toHaveTextContent('AddEditDelete')
     expect(within(october).getByRole('button', { name: 'Pay October maturity' })).toBeInTheDocument()
     expect((await ledgerRepository.list()).every((entry) => entry.type === 'investment')).toBe(true)
     const user = userEvent.setup()
@@ -75,18 +77,45 @@ describe('Chits workspace', () => {
     expect(chit).toHaveTextContent('0 / 5')
   })
 
+  it('shows the payout icon with one installment left and after completion', async () => {
+    let saved = await chitRepository.save(chitInput({
+      start_month: '2026-06', end_month: '2026-10', expected_payout_paise: 3000000,
+    }))
+    for (const month of ['2026-06', '2026-07', '2026-08', '2026-09']) {
+      saved = await chitRepository.pay(saved, month, 1000000)
+    }
+    const user = userEvent.setup()
+    render(<ChitWorkspace onTransactionsChanged={() => {}} />)
+    const almostPaid = await screen.findByRole('article', { name: 'Family chit' })
+    expect(within(almostPaid).getByText('4 / 5')).toBeInTheDocument()
+    expect(within(almostPaid).getByText('Next pay · Oct-26')).toBeInTheDocument()
+    expect(within(within(almostPaid).getByText('4 / 5').parentElement!)
+      .getByRole('img', { name: 'Projected payout due Oct-26' })).toBeInTheDocument()
+
+    await user.click(within(almostPaid).getByRole('button', { name: 'View details for Family chit' }))
+    const detail = screen.getByRole('region', { name: 'Family chit' })
+    expect(within(within(detail).getByText('4 / 5').parentElement!)
+      .getByRole('img', { name: 'Projected payout due Oct-26' })).toBeInTheDocument()
+  })
+
   it('offers Close instead of Pay after all installments are paid', async () => {
-    const saved = await chitRepository.save(chitInput({ start_month: '2026-09', end_month: '2026-09' }))
-    await chitRepository.pay(saved, '2026-09', 1000000)
+    const saved = await chitRepository.save(chitInput({
+      start_month: '2026-10', end_month: '2026-10', expected_payout_paise: 3000000,
+    }))
+    await chitRepository.pay(saved, '2026-10', 1000000)
     const user = userEvent.setup()
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
     const chit = await screen.findByRole('article', { name: 'Family chit' })
+    expect(within(within(chit).getByText('1 / 1').parentElement!)
+      .getByRole('img', { name: 'Projected payout due Oct-26' })).toBeInTheDocument()
     expect(within(chit).getByRole('button', { name: 'Close Family chit' })).toBeEnabled()
     await user.click(within(chit).getByRole('button', { name: 'Close Family chit' }))
     expect(screen.getByRole('dialog', { name: 'Close chit' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await user.click(within(chit).getByRole('button', { name: 'View details for Family chit' }))
     const detail = screen.getByRole('region', { name: 'Family chit' })
+    expect(within(within(detail).getByText('1 / 1').parentElement!)
+      .getByRole('img', { name: 'Projected payout due Oct-26' })).toBeInTheDocument()
     expect(within(detail).getByRole('button', { name: 'Close Family chit' })).toBeEnabled()
     await user.click(within(detail).getByRole('button', { name: 'Close Family chit' }))
     expect(screen.getByRole('dialog', { name: 'Close chit' })).toBeInTheDocument()

@@ -2,9 +2,9 @@
 .insurance-workspace .welcome.insurance-heading { align-items: center; flex-direction: row; gap: 12px; }
 .insurance-heading .page-heading-content { min-width: 0; text-align: left; }
 .insurance-heading h1 { margin: 0; }
-.insurance-heading-actions { display: flex; flex-shrink: 0; gap: 8px; }
+.insurance-heading-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 12px auto; }
 .record-delete-trigger { color: #8e5149; }
-.record-tile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.record-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .insurance-policy-number-label { position: relative; }
 .insurance-copy-button { position: absolute; top: 50%; left: calc(100% + 4px); display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 3px; transform: translateY(-50%); }
 .insurance-copy-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -20,7 +20,8 @@
 .insurance-payments small { display: block; color: #637067; margin-top: 4px; }
 @media (max-width: 600px) {
   .insurance-workspace .welcome.insurance-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
-  .insurance-heading-actions { align-self: flex-end; gap: 6px; }
+  .insurance-heading-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 8px; margin: 0 0 12px; }
+  .insurance-heading-actions button { width: 100%; }
   .insurance-heading-actions button { min-height: 44px; padding-inline: 10px; font-size: .76rem; }
   .record-tile-list { grid-template-columns: minmax(0, 1fr); }
   .insurance-record-tile { padding: 12px; }

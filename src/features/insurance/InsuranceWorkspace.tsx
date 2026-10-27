@@ -173,14 +173,14 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
         <h1 id="insurance-title">Your policies</h1>
         <p className="insurance-category-note">Car · Bike · Health · Term · LIC · NPS · Insurance</p>
       </div>
-      <div className="insurance-heading-actions">
-        <button className="primary" disabled={loading || !!loadError || busy || editor !== null}
-          onClick={() => open({ kind: 'policy' })}>Add policy</button>
-        <button className="secondary" disabled={loading || !!loadError || busy || !policies.length || editor !== null}
-          onClick={() => { setActionError(''); setEditPolicyId(''); setEditPolicyOpen(true) }}>Edit policy</button>
-        <button className="secondary record-delete-trigger" disabled={loading || !!loadError || busy || !policies.length || editor !== null}
-          onClick={() => { setActionError(''); setDeletePolicyId(''); setDeletePolicyOpen(true) }}>Delete policy</button>
-      </div>
+    </div>
+    <div className="insurance-heading-actions" role="group" aria-label="Policy management actions">
+      <button className="primary" disabled={loading || !!loadError || busy || editor !== null}
+        onClick={() => open({ kind: 'policy' })}>Add</button>
+      <button className="secondary" disabled={loading || !!loadError || busy || !policies.length || editor !== null}
+        onClick={() => { setActionError(''); setEditPolicyId(''); setEditPolicyOpen(true) }}>Edit</button>
+      <button className="secondary record-delete-trigger" disabled={loading || !!loadError || busy || !policies.length || editor !== null}
+        onClick={() => { setActionError(''); setDeletePolicyId(''); setDeletePolicyOpen(true) }}>Delete</button>
     </div>
     {copyNotice && <p className="notice" role="status">{copyNotice}</p>}
     {copyError && <p className="error" role="alert">{copyError}</p>}

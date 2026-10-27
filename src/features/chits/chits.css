@@ -5,6 +5,8 @@
 .chit-payout-month h3 { font-size: .95rem; font-weight: 400; line-height: 1.7; overflow-wrap: anywhere; }
 .chit-title-info { display: flex; align-items: center; gap: 12px; }
 .chit-workspace .page-heading-content { position: relative; }
+.chit-workspace .welcome { padding-bottom: 8px; }
+.chit-workspace > .notice { margin: 6px 0 8px; padding: 8px 12px; }
 .editor-dialog .chit-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .82rem; line-height: 1.5; }
 .chit-consent input { width: 20px; height: 20px; min-height: 20px; padding: 0; margin-top: 3px; flex-shrink: 0; }
 .chit-workspace .section-heading { flex-wrap: wrap; }
@@ -23,19 +25,22 @@
 .chit-icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chit-completed { margin: 2px 0 0; font-size: .75rem; color: #637067; }
 .chit-section-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.chit-management-toolbar { margin-bottom: 12px; }
 .chit-section-actions button { min-height: 42px; }
-.chit-total-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0 0 12px; padding: 14px 16px; }
-.chit-total-card h2 { grid-column: 1 / -1; margin: 0; font-size: 1rem; }
-.chit-total-metric { display: grid; gap: 4px; }
-.chit-total-metric span { color: #56665c; font-size: .82rem; }
-.chit-total-metric strong { color: var(--accent); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
-.chit-total-card .chit-total-note { grid-column: 1 / -1; margin: 0; color: #56665c; font-size: .78rem; }
-.chit-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.chit-total-section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.chit-total-card { grid-column: 1; grid-row: 1; width: 100%; margin: 0; }
+.chit-total-card .record-tile-metadata:empty, .chit-total-card .record-tile-details:empty { display: none; }
+.chit-total-section > .chit-section-actions { grid-column: 2; grid-row: 1; align-self: start; align-items: center; justify-self: stretch; justify-content: flex-end; }
+.chit-empty-state { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+.chit-total-card .chit-total-note { margin: 0; color: #56665c; font-size: .78rem; }
+.chit-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; padding-bottom: 24px; }
 .chit-record-tile .record-tile-metadata { gap: 3px 8px; }
 .chit-record-tile .record-tile-amount { grid-template-columns: minmax(0, 1fr) auto; }
 .chit-record-tile .record-tile-amount > span { white-space: nowrap; }
 .chit-record-tile .record-tile-amount strong { padding-left: 0; text-align: right; white-space: nowrap; }
+.chit-completion-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto 38px; align-items: center; gap: 6px; }
+.chit-completion-detail > strong { text-align: right; }
+.chit-payout-due-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; justify-self: end; border-radius: 50%; background: #fff0c2; color: #946200; }
+.chit-payout-due-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chit-record-tile .record-tile-details { grid-template-columns: minmax(0, 1fr); }
 .chit-detail-summary { margin-bottom: 12px; }
 .chit-detail-summary .record-tile-header { align-items: center; }
@@ -47,8 +52,12 @@
 @media (max-width: 600px) {
   .chit-section-actions { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .chit-section-actions button { width: 100%; min-height: 44px; padding-inline: 8px; }
+  .chit-total-section { grid-template-columns: minmax(0, 1fr); }
   .chit-total-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .chit-total-card h2, .chit-total-card .chit-total-note { grid-column: auto; }
+  .chit-total-card { grid-column: 1; grid-row: auto; }
+  .chit-total-section > .chit-section-actions { grid-column: 1; grid-row: auto; justify-self: stretch; width: 100%; }
+  .chit-empty-state { grid-column: 1; grid-row: auto; }
+  .chit-total-card .chit-total-note { grid-column: auto; }
   .chit-tile-list { grid-template-columns: minmax(0, 1fr); }
   .chit-detail-summary .record-tile-header { align-items: stretch; flex-wrap: wrap; }
   .chit-detail-summary .record-tile-title-group,
