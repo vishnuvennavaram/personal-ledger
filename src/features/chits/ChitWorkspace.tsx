@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Chit, ChitInput } from '../../types/chit'
 import { chitRepository } from '../../lib/db'
-import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitRows } from '../../lib/chits'
+import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitAmounts } from '../../lib/chits'
 import { errorMessage } from '../../lib/errors'
 import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
@@ -30,7 +30,8 @@ function ChitForm({ chit, busy, onSave }: {
   const [name, setName] = useState(chit?.name ?? '')
   const [expectedPayout, setExpectedPayout] = useState(chit?.expected_payout_paise === undefined
     ? '' : amountForInput(chit.expected_payout_paise))
-  const [expectedCharges, setExpectedCharges] = useState(amountForInput(chit?.expected_charges_paise ?? 0))
+  const [expectedCharges, setExpectedCharges] = useState(chit?.expected_charges_paise === undefined
+    ? '' : amountForInput(chit.expected_charges_paise))
   const [rows, setRows] = useState(chit ? chitSchedule(chit).map((entry) => ({
     month: entry.month, amount: amountForInput(entry.amount_paise),
   })) : [])
@@ -78,7 +79,8 @@ function ChitForm({ chit, busy, onSave }: {
     try {
       if (!/^\d+$/.test(count)) throw new Error('Enter the number of months before importing.')
       chitMonths(start || todayLocal().slice(0, 7), Number(count))
-      setRows(parseChitRows(importText, Number(count)))
+      const amounts = parseChitAmounts(importText, Number(count))
+      setRows((current) => current.map((row, index) => ({ ...row, amount: amounts[index] ?? '' })))
     } catch (reason) { setError(`Not imported. ${errorMessage(reason)} The existing table is unchanged.`) }
   }
 
@@ -107,7 +109,7 @@ function ChitForm({ chit, busy, onSave }: {
         overrides: installments,
         payouts: chit?.payouts ?? [],
         expected_payout_paise: expectedPayout.trim() ? parseAmount(expectedPayout) : undefined,
-        expected_charges_paise: parseChitAmount(expectedCharges),
+        expected_charges_paise: expectedCharges.trim() ? parseChitAmount(expectedCharges) : undefined,
       })
     } catch (reason) {
       setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
@@ -118,11 +120,11 @@ function ChitForm({ chit, busy, onSave }: {
     <fieldset disabled={busy}>
       <label htmlFor="chit-name">Chit name</label>
       <input id="chit-name" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
-      <label htmlFor="chit-expected-payout">Total expected payout before charges (INR)</label>
-      <AmountInput id="chit-expected-payout" inputMode="decimal" value={expectedPayout} placeholder="Enter when known"
+      <label htmlFor="chit-expected-payout">Full chit amount (INR)</label>
+      <AmountInput id="chit-expected-payout" value={expectedPayout} placeholder="Enter when known"
         onChange={(event) => setExpectedPayout(event.target.value)} />
-      <label htmlFor="chit-expected-charges">Expected charges (INR)</label>
-      <AmountInput id="chit-expected-charges" inputMode="decimal" value={expectedCharges}
+      <label htmlFor="chit-expected-charges">Deduction by chit manager (INR)</label>
+      <AmountInput id="chit-expected-charges" inputMode="decimal" value={expectedCharges} placeholder="Enter when known"
         onChange={(event) => setExpectedCharges(event.target.value)} />
       <label htmlFor="chit-month-count">Number of months</label>
       <input id="chit-month-count" type="number" min="1" max="1200" step="1" value={count} onChange={(event) => resize(event.target.value)} />
@@ -146,8 +148,8 @@ function ChitForm({ chit, busy, onSave }: {
         <details><summary>Paste rows extracted in chat</summary>
           <label htmlFor="chit-import">Extracted installment rows</label>
           <textarea id="chit-import" rows={5} value={importText} onChange={(event) => setImportText(event.target.value)}
-            placeholder={'2026-10 | 10000\n2026-11 | 9500'} />
-          <p className="loan-muted">One row per month: YYYY-MM | amount in rupees (or tab-separated). No header. Import replaces the table after validation; review before saving.</p>
+            placeholder={'1000\n2000\n3000\n...'} />
+          <p className="loan-muted">One amount in rupees per line. Values fill installments from row 1 down; you can paste fewer amounts than months. Import replaces all amounts after validation; review before saving.</p>
           <button className="secondary" type="button" onClick={importRows}>Fill table from pasted rows</button>
         </details>
       </>}
@@ -192,7 +194,7 @@ function CloseChitForm({ chit, busy, onClose }: {
       <p className="loan-muted">Confirm the gross payout across the entire chit, including early payouts, before charges.
         Only the gross payout minus closure charges is recorded as income. Charges are not posted again as expenses.</p>
       <label htmlFor="chit-close-amount">Gross payout before charges (INR)</label>
-      <AmountInput id="chit-close-amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+      <AmountInput id="chit-close-amount" value={amount} onChange={(event) => setAmount(event.target.value)} />
       <label htmlFor="chit-close-charges">Charges taken at closure (INR)</label>
       <AmountInput id="chit-close-charges" inputMode="decimal" value={charges} onChange={(event) => setCharges(event.target.value)} />
       <label htmlFor="chit-close-date">Closure / income date</label>
@@ -347,7 +349,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       {!selected && <section className="card chit-total-card" aria-label="Total chits">
         <h2>Total chits</h2>
         <div className="chit-total-metric">
-          <span>Total expected payout before charges (INR)</span>
+          <span>Full chit amount (INR)</span>
           <strong>{formatCompactRupees(expectedPayoutTotal)}</strong>
         </div>
         {chitsWithExpectedPayout < chits.length && <p className="chit-total-note">

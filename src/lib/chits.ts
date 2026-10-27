@@ -29,25 +29,18 @@ export function parseChitAmount(value: string): number {
   return parseAmount(value, { allowZero: true })
 }
 
-export function parseChitRows(text: string, count: number): { month: string; amount: string }[] {
-  const lines = text.trim().split(/\r?\n/).filter((line) => line.trim())
-  if (lines.length !== count) throw new Error(`Paste exactly ${count} rows, one per installment.`)
-  const rows = lines.map((line, index) => {
-    const cells = line.trim().split(/\t|\|/).map((cell) => cell.trim())
-    if (cells.length !== 2 || !isValidDate(`${cells[0]}-01`)) {
-      throw new Error(`Row ${index + 1}: use YYYY-MM | amount in rupees, without headers.`)
-    }
-    const amount = cells[1]
+export function parseChitAmounts(text: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 1) throw new Error('Enter the number of months before importing.')
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (!lines.length) throw new Error('Paste at least one amount.')
+  if (lines.length > count) throw new Error(`Paste no more than ${count} amounts, one per installment.`)
+  return lines.map((amount, index) => {
     if (amount.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/.test(amount)) {
       throw new Error(`Row ${index + 1}: use valid Indian or international comma grouping.`)
     }
-    return { month: cells[0], amount: amountForInput(parseChitAmount(amount)) }
+    try { return amountForInput(parseChitAmount(amount)) }
+    catch (reason) { throw new Error(`Row ${index + 1}: ${reason instanceof Error ? reason.message : 'Enter a valid amount.'}`) }
   })
-  const months = chitMonths(rows[0].month, count)
-  if (rows.some((row, index) => row.month !== months[index])) {
-    throw new Error('Imported months must be consecutive and in chronological order.')
-  }
-  return rows
 }
 
 export function chitNetPayout(gross: number, charges: number): number {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chitEndDate, chitMonthlyTotal, chitMonths, chitNetPayout, chitPaymentMonth, chitPayoutForecast, chitSchedule, parseChitRows, validateChit, validateChitClosure } from './chits'
+import { chitEndDate, chitMonthlyTotal, chitMonths, chitNetPayout, chitPaymentMonth, chitPayoutForecast, chitSchedule, parseChitAmounts, validateChit, validateChitClosure } from './chits'
 import { calculateMonthlyOutlook } from './equitySip'
 import { chitInput } from '../test/chitFixtures'
 import { exampleTransaction } from '../test/fixtures'
@@ -29,16 +29,15 @@ describe('chit investment schedules', () => {
     expect(chitPayoutForecast([], '2026-10-25')).toEqual([])
     expect(chitPayoutForecast([chitInput({ end_month: '2027-01', expected_payout_paise: 10000 })], '2026-12-25')[0].month).toBe('2027-01')
   })
-  it('generates consecutive months and rounds imported amounts to whole rupees', () => {
+  it('generates consecutive months and parses pasted amounts in order', () => {
     expect(chitMonths('2026-12', 2)).toEqual(['2026-12', '2027-01'])
-    expect(parseChitRows('2026-12 | 1,00,000.25\n2027-01\t0', 2)).toEqual([
-      { month: '2026-12', amount: '100000.00' }, { month: '2027-01', amount: '0.00' },
-    ])
+    expect(parseChitAmounts('12000\n13000\n14364', 5)).toEqual(['12000.00', '13000.00', '14364.00'])
+    expect(parseChitAmounts('1,00,000.25\n0', 2)).toEqual(['100000.00', '0.00'])
     for (const count of [0, 1201, 1.5, NaN]) expect(() => chitMonths('2026-10', count)).toThrow()
     expect(() => chitMonths('9999-12', 2)).toThrow('calendar')
-    expect(() => parseChitRows('2026-10 | 100\n2026-12 | 200', 2)).toThrow('consecutive')
-    expect(() => parseChitRows('2026-10 | bad', 1)).toThrow()
-    expect(() => parseChitRows('2026-10 | 100', 2)).toThrow('exactly')
+    expect(() => parseChitAmounts('12000\n13000', 1)).toThrow('no more than')
+    expect(() => parseChitAmounts('bad', 1)).toThrow('Row 1')
+    expect(() => parseChitAmounts('', 2)).toThrow('at least one')
   })
 
   it('deducts closure charges exactly and rejects invalid or non-positive net payouts', () => {
@@ -61,7 +60,8 @@ describe('chit investment schedules', () => {
   it('imports all 20 installments from the supplied sample and derives its boundary months', () => {
     const amounts = [3700, 3760, 3820, 3880, 3940, 4005, 4070, 4135, 4200, 4265, 4335, 4405, 4475, 4545, 4620, 4695, 4770, 4845, 4920, 5000]
     const months = chitMonths('2026-07', 20)
-    const rows = parseChitRows(months.map((month, index) => `${month} | ${amounts[index]}`).join('\n'), 20)
+    const parsedAmounts = parseChitAmounts(amounts.join('\n'), 20)
+    const rows = months.map((month, index) => ({ month, amount: parsedAmounts[index] }))
     expect(rows[0]).toEqual({ month: '2026-07', amount: '3700.00' })
     expect(rows.at(-1)).toEqual({ month: '2028-02', amount: '5000.00' })
     const chit = chitInput({

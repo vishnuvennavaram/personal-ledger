@@ -47,7 +47,7 @@ describe('Chits workspace', () => {
     expect(forecast).not.toHaveTextContent('Income requires approved closure')
     expect(forecast).not.toHaveTextContent('January maturity')
     const total = screen.getByRole('region', { name: 'Total chits' })
-    expect(total).toHaveTextContent('Total expected payout before charges (INR)')
+    expect(total).toHaveTextContent('Full chit amount (INR)')
     expect(total).toHaveTextContent('₹1L')
     expect(screen.queryByRole('heading', { name: 'Your chits' })).not.toBeInTheDocument()
     const october = screen.getByRole('article', { name: 'October maturity' })
@@ -238,7 +238,7 @@ describe('Chits workspace', () => {
     expect(screen.queryByRole('region', { name: 'Monthly chit payments' })).not.toBeInTheDocument()
   })
 
-  it('imports chat-extracted rows for review and preserves the table after invalid imports', async () => {
+  it('imports newline-separated amounts in schedule order and preserves them after invalid imports', async () => {
     const user = userEvent.setup()
     render(<ChitWorkspace onTransactionsChanged={() => {}} />)
     await user.click(await screen.findByRole('button', { name: 'Add' }))
@@ -246,12 +246,13 @@ describe('Chits workspace', () => {
     fireEvent.change(screen.getByLabelText('Number of months'), { target: { value: '2' } })
     await user.click(screen.getByText('Paste rows extracted in chat'))
     fireEvent.change(screen.getByLabelText('Extracted installment rows'), {
-      target: { value: '2026-12 | 10000\n2027-01 | 9500.25' },
+      target: { value: '10000\n9500.25' },
     })
     await user.click(screen.getByRole('button', { name: 'Fill table from pasted rows' }))
     const importedSchedule = screen.getByRole('region', { name: 'Chit installment inputs' })
-    expect(within(importedSchedule).getByRole('row', { name: '1 Dec-26 10,000' })).toBeInTheDocument()
-    expect(within(importedSchedule).getByRole('row', { name: '2 Jan-27 9,500' })).toBeInTheDocument()
+    expect(within(importedSchedule).getByText('Oct-26')).toBeInTheDocument()
+    expect(within(importedSchedule).getByText('Nov-26')).toBeInTheDocument()
+    expect(screen.getByLabelText('EMI 1 (INR)')).toHaveValue('10,000')
     expect(screen.getByLabelText('EMI 2 (INR)')).toHaveValue('9,500')
     fireEvent.change(screen.getByLabelText('Extracted installment rows'), { target: { value: 'broken input' } })
     await user.click(screen.getByRole('button', { name: 'Fill table from pasted rows' }))
@@ -262,7 +263,7 @@ describe('Chits workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const saved = (await chitRepository.list())[0]
     expect(saved.overrides).toEqual([
-      { month: '2026-12', amount_paise: 1000000 }, { month: '2027-01', amount_paise: 950000 },
+      { month: '2026-10', amount_paise: 1000000 }, { month: '2026-11', amount_paise: 950000 },
     ])
     expect(await ledgerRepository.list()).toEqual([])
   })
@@ -272,9 +273,10 @@ describe('Chits workspace', () => {
       render(<ChitWorkspace onTransactionsChanged={() => {}} />)
       await user.click(await screen.findByRole('button', { name: 'Add' }))
       await user.type(screen.getByLabelText('Chit name'), 'Expected amounts')
-      await user.type(screen.getByLabelText('Total expected payout before charges (INR)'), '50000')
-      await user.clear(screen.getByLabelText('Expected charges (INR)'))
-      await user.type(screen.getByLabelText('Expected charges (INR)'), '2000')
+      expect(screen.getByLabelText('Deduction by chit manager (INR)')).toHaveValue('')
+      await user.type(screen.getByLabelText('Full chit amount (INR)'), '50000')
+      await user.clear(screen.getByLabelText('Deduction by chit manager (INR)'))
+      await user.type(screen.getByLabelText('Deduction by chit manager (INR)'), '2000')
       fireEvent.change(screen.getByLabelText('Number of months'), { target: { value: '1' } })
       await user.selectOptions(screen.getByLabelText('Start month'), '2026-09')
       await user.type(screen.getByLabelText('EMI 1 (INR)'), '1000')
@@ -286,8 +288,8 @@ describe('Chits workspace', () => {
       })
       expect((await ledgerRepository.list()).every((entry) => entry.type === 'investment')).toBe(true)
       await chooseChitAction('Edit', 'Expected amounts')
-      expect(screen.getByLabelText('Total expected payout before charges (INR)')).toHaveValue('50,000')
-      expect(screen.getByLabelText('Expected charges (INR)')).toHaveValue('2,000')
+      expect(screen.getByLabelText('Full chit amount (INR)')).toHaveValue('50,000')
+      expect(screen.getByLabelText('Deduction by chit manager (INR)')).toHaveValue('2,000')
       await user.click(screen.getByRole('button', { name: 'Cancel' }))
       await openCloseFlow('Expected amounts')
       expect(screen.getByLabelText('Gross payout before charges (INR)')).toHaveValue('50,000')
