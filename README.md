@@ -6,16 +6,16 @@ First cloud sync starts automatically after login; Auto sync can be turned off.
 
 ## Features
 
-| Area | What it tracks |
-| --- | --- |
-| Monthly Outlook | Monthly outflow, unpaid items, insurance reminders and trends |
-| SIP | Portfolio, fund plans, contributions and estimates |
-| Credit Cards | Statement-month payments and linked expenses |
-| Chits | Scheduled payments, investments and payout/closure |
-| Loans / P2P | Home and personal loans, repayments, projections and documents |
-| Insurance | Policies, renewal dates and premium payments |
-| Transactions | Income, expenses, linked records and CSV |
-| Admin | Server-checked invitation approval/revocation |
+| Area            | What it tracks                                                 |
+| --------------- | -------------------------------------------------------------- |
+| Monthly Outlook | Monthly outflow, unpaid items, insurance reminders and trends  |
+| SIP             | Portfolio, fund plans, contributions and estimates             |
+| Credit Cards    | Statement-month payments and linked expenses                   |
+| Chits           | Scheduled payments, investments and payout/closure             |
+| Loans / P2P     | Home and personal loans, repayments, projections and documents |
+| Insurance       | Policies, renewal dates and premium payments                   |
+| Transactions    | Income, expenses, linked records and CSV                       |
+| Admin           | Server-checked invitation approval/revocation                  |
 
 ## Important behavior
 
