@@ -22,7 +22,6 @@ import type { HomeLoan, HomeLoanInput } from '../types/homeLoan'
 import { calculateHomeLoan, validateHomeLoan } from './homeLoan'
 import type { Chit, ChitInput } from '../types/chit'
 import { chitNetPayout, chitSchedule, validateChit, validateChitClosure } from './chits'
-import { formatMoney } from './money'
 import type { InsuranceInput, InsurancePolicy } from '../types/insurance'
 import { validateInsurance } from './insurance'
 import { getLedgerDatabaseName, isCurrentLedgerDatabaseName, userDatabaseName } from './storageScope'
@@ -1151,22 +1150,19 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           if (original && (!current || current.updated_at !== original.updated_at)) {
             throw new Error('This chit changed in another tab. Cancel and reload Chits.')
           }
-          if (current?.payment_tracking === 'explicit' && current.posted_through
-            && validated.start_month !== current.start_month) {
-            throw new Error('The chit start month cannot change after installment payments have been recorded.')
+          const paidCount = current?.payment_tracking === 'explicit' && current.posted_through
+            ? chitSchedule(current).filter((entry) => entry.month <= current.posted_through).length : 0
+          const validatedSchedule = chitSchedule(validated)
+          if (paidCount > validatedSchedule.length) {
+            throw new Error('The chit schedule cannot be shorter than the number of confirmed installments.')
           }
-          if (current?.payment_tracking === 'explicit' && current.posted_through
-            && validated.end_month < current.posted_through) {
-            throw new Error('The chit end month cannot be before an already paid installment.')
-          }
-          if (current?.payment_tracking === 'explicit' && current.posted_through
-            && chitSchedule(validated).some((entry) => entry.month <= current.posted_through && entry.amount_paise <= 0)) {
+          if (validatedSchedule.slice(0, paidCount).some((entry) => entry.amount_paise <= 0)) {
             throw new Error('A confirmed payment must keep a positive installment amount.')
           }
           const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
           const saved: Chit = {
             ...validated, id: current?.id ?? createId(),
-            posted_through: current?.payment_tracking === 'explicit' ? current.posted_through : '',
+            posted_through: paidCount ? validatedSchedule[paidCount - 1].month : '',
             payment_tracking: 'explicit',
             created_at: current?.created_at ?? timestamp, updated_at: timestamp,
           }
@@ -1228,7 +1224,7 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           const timestamp = new Date().toISOString()
           const income: Transaction = {
             id: `chit-payout:${current.id}`, type: 'income', category: 'Chit payout',
-            description: `${current.name} final payout${charges ? ` (gross ${formatMoney(totalPayout)}, charges ${formatMoney(charges)})` : ''}`,
+            description: `${current.name} final payout`,
             amount_paise: netPayout, transaction_date: date,
             created_at: timestamp, updated_at: timestamp,
           }

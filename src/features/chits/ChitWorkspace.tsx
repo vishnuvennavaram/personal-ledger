@@ -6,7 +6,7 @@ import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedul
 import { errorMessage } from '../../lib/errors'
 import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
-import { amountForInput, formatCompactRupees, parseAmount } from '../../lib/money'
+import { amountForInput, formatLoanMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
 import { RecordTile } from '../../components/RecordTile'
 import { LoanDialog } from '../loans/LoanForms'
@@ -333,7 +333,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
               {index > 0 && ' + '}
               {chit.expected_payout_paise === undefined
                 ? <span className="loan-muted">Payout not entered</span>
-                : <strong>{formatCompactRupees(chitNetPayout(chit.expected_payout_paise, chit.expected_charges_paise ?? 0))}</strong>}
+                : <strong>{formatLoanMoney(chitNetPayout(chit.expected_payout_paise, chit.expected_charges_paise ?? 0))}</strong>}
               {' '}({chit.name})
             </span>)}</h3>
         </div>)}
@@ -350,7 +350,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
         <h2>Total chits</h2>
         <div className="chit-total-metric">
           <span>Full chit amount (INR)</span>
-          <strong>{formatCompactRupees(expectedPayoutTotal)}</strong>
+          <strong>{formatLoanMoney(expectedPayoutTotal)}</strong>
         </div>
         {chitsWithExpectedPayout < chits.length && <p className="chit-total-note">
           Expected payout entered for {chitsWithExpectedPayout} of {chits.length} chits.
@@ -359,17 +359,20 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       {!selected && <div className="chit-tile-list">{chits.map((chit) => {
         const rows = chitSchedule(chit)
         const completed = rows.filter((row) => row.month <= chit.posted_through).length
-        const currentInstallment = rows.find((row) => row.month === calendarMonth)
         const nextInstallment = rows.find((row) => row.month > chit.posted_through)
         return <RecordTile key={chit.id} className="chit-record-tile" title={chit.name}
           onSelect={() => setSelectedId(chit.id)}
-          amountLabel="Current installment" amount={formatCompactRupees(currentInstallment?.amount_paise ?? 0)}
-          actions={<button className="primary record-pay-button" aria-label={`Pay ${chit.name}`}
-            disabled={!nextInstallment || nextInstallment.month > calendarMonth}
-            onClick={() => nextInstallment && setEditor({ kind: 'pay', chit, month: nextInstallment.month })}>Pay</button>}
+          amountLabel={nextInstallment ? `Next pay · ${formatChitMonth(nextInstallment.month)}` : 'Next pay'}
+          amount={formatLoanMoney(nextInstallment?.amount_paise ?? 0)}
+          actions={<button className="primary record-pay-button" aria-label={`${nextInstallment ? 'Pay' : 'Close'} ${chit.name}`}
+            disabled={!!nextInstallment && nextInstallment.month > calendarMonth}
+            onClick={() => {
+              if (!nextInstallment) setEditor({ kind: 'close', chit })
+              else if (nextInstallment.month <= calendarMonth) setEditor({ kind: 'pay', chit, month: nextInstallment.month })
+            }}>{nextInstallment ? 'Pay' : 'Close'}</button>}
           metadata={<>
             <div className="record-tile-metadata-item"><span>Total amount:</span><strong>
-              {chit.expected_payout_paise === undefined ? 'Not entered' : formatCompactRupees(chit.expected_payout_paise)}
+              {chit.expected_payout_paise === undefined ? 'Not entered' : formatLoanMoney(chit.expected_payout_paise)}
             </strong></div>
             <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
           </>}
@@ -380,20 +383,23 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       {selected && (() => {
         const rows = chitSchedule(selected)
         const completed = rows.filter((row) => row.month <= selected.posted_through).length
-        const currentInstallment = rows.find((row) => row.month === calendarMonth)
         const nextInstallment = rows.find((row) => row.month > selected.posted_through)
         return <section className="chit-detail" aria-label={selected.name}>
           <RecordTile className="chit-record-tile chit-detail-summary" title={selected.name}
             leadingAction={<button className="secondary loan-back-button" aria-label="Back to all chits" onClick={() => setSelectedId('')}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
             </button>}
-            amountLabel="Current installment" amount={formatCompactRupees(currentInstallment?.amount_paise ?? 0)}
-            actions={<button className="primary record-pay-button" aria-label={`Pay ${selected.name}`}
-              disabled={!nextInstallment || nextInstallment.month > calendarMonth}
-              onClick={() => nextInstallment && setEditor({ kind: 'pay', chit: selected, month: nextInstallment.month })}>Pay</button>}
+            amountLabel={nextInstallment ? `Next pay · ${formatChitMonth(nextInstallment.month)}` : 'Next pay'}
+            amount={formatLoanMoney(nextInstallment?.amount_paise ?? 0)}
+            actions={<button className="primary record-pay-button" aria-label={`${nextInstallment ? 'Pay' : 'Close'} ${selected.name}`}
+              disabled={!!nextInstallment && nextInstallment.month > calendarMonth}
+              onClick={() => {
+                if (!nextInstallment) setEditor({ kind: 'close', chit: selected })
+                else if (nextInstallment.month <= calendarMonth) setEditor({ kind: 'pay', chit: selected, month: nextInstallment.month })
+              }}>{nextInstallment ? 'Pay' : 'Close'}</button>}
             metadata={<>
               <div className="record-tile-metadata-item"><span>Total amount:</span><strong>
-                {selected.expected_payout_paise === undefined ? 'Not entered' : formatCompactRupees(selected.expected_payout_paise)}
+                {selected.expected_payout_paise === undefined ? 'Not entered' : formatLoanMoney(selected.expected_payout_paise)}
               </strong></div>
               <div className="record-tile-metadata-item"><span>Total months:</span><strong>{rows.length}</strong></div>
             </>}
@@ -409,7 +415,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
                   aria-current={row.month === calendarMonth ? 'date' : undefined}>
                   <th scope="row">{new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
                     .format(new Date(`${row.month}-01T00:00:00Z`))}</th>
-                  <td>{formatCompactRupees(row.amount_paise)}</td>
+                  <td>{formatLoanMoney(row.amount_paise)}</td>
                 </tr>)}</tbody>
               </table>
             </div>

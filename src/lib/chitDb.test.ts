@@ -65,23 +65,30 @@ describe('chit persistence and investment lifecycle', () => {
     expect((await repository.list())[0]).toEqual(migrated)
   })
 
-  it('reconciles corrected monthly amounts and protects investments from ledger changes', async () => {
+  it('reconciles corrected amounts and start months while protecting confirmed payments', async () => {
     const saved = await repository.save(chitInput())
     const paid = await repository.pay(saved, '2026-08', 1000000)
-    await expect(repository.save({ ...paid, start_month: '2026-09', overrides: [] }, paid))
-      .rejects.toThrow('start month cannot change')
-    await expect(repository.save({
-      ...paid, overrides: [{ month: '2026-08', amount_paise: 0 }],
-    }, paid)).rejects.toThrow('confirmed payment must keep a positive')
     const corrected = await repository.save({
-      ...paid, overrides: [{ month: '2026-08', amount_paise: 1200001 }],
+      ...paid, start_month: '2026-09', end_month: '2027-01',
+      overrides: [{ month: '2026-09', amount_paise: 1200001 }],
     }, paid)
+    expect(corrected.posted_through).toBe('2026-09')
     const records = await ledger.list()
     expect(records).toHaveLength(1)
-    expect(records[0]).toMatchObject({ transaction_date: '2026-08-01', amount_paise: 1200001 })
+    expect(records[0]).toMatchObject({ id: `chit:${saved.id}:2026-09`, transaction_date: '2026-09-01', amount_paise: 1200001 })
+    await expect(repository.save({
+      ...corrected, overrides: [{ month: '2026-09', amount_paise: 0 }],
+    }, corrected)).rejects.toThrow('confirmed payment must keep a positive')
     await expect(ledger.remove(records[0])).rejects.toThrow('Chits')
     await expect(ledger.update(records[0], exampleInput)).rejects.toThrow('Chits')
     await expect(repository.save(corrected, paid)).rejects.toThrow('changed in another tab')
+    const secondPaid = await repository.pay(corrected, '2026-10', 1000000)
+    const beforeShortening = await ledger.list()
+    await expect(repository.save({
+      ...secondPaid, start_month: '2026-11', end_month: '2026-11',
+      overrides: [{ month: '2026-11', amount_paise: 1000000 }],
+    }, secondPaid)).rejects.toThrow('shorter than the number of confirmed installments')
+    expect(await ledger.list()).toEqual(beforeShortening)
   })
 
   it('closes only after completion, deletes just this chit and its history, and posts exactly one total payout income', async () => {
@@ -93,7 +100,10 @@ describe('chit persistence and investment lifecycle', () => {
     await expect(repository.close(other, 6000000, '2026-10-25')).rejects.toThrow('end date')
     const paidSaved = await repository.pay(saved, '2026-08', 1000000)
     const income = await repository.close(paidSaved, 6000000, '2026-10-25')
-    expect(income).toMatchObject({ type: 'income', category: 'Chit payout', amount_paise: 6000000, transaction_date: '2026-10-25' })
+    expect(income).toMatchObject({
+      type: 'income', category: 'Chit payout', description: 'Family chit final payout',
+      amount_paise: 6000000, transaction_date: '2026-10-25',
+    })
     expect(income.chit_id).toBeUndefined()
     expect((await repository.list()).map((entry) => entry.id)).toEqual([other.id])
     const records = await ledger.list()
@@ -122,7 +132,7 @@ describe('chit persistence and investment lifecycle', () => {
     expect(await repository.list()).toEqual([saved])
     const income = await repository.close(saved, 5000000, '2026-10-25', 200001)
     expect(income.amount_paise).toBe(4799999)
-    expect(income.description).toContain('charges ₹2,000.01')
+    expect(income.description).toBe('Family chit final payout')
     expect(await ledger.list()).toEqual([income])
     expect(calculateSummary([income], '2026-10')).toEqual({ balance: 4799999n, income: 4799999n, expenses: 0n })
   })
