@@ -16,14 +16,14 @@ describe('monthly outflow chart', () => {
     render(<MonthlyOutflowTrends month="2026-10" rows={[
       row('2026-09', 10000n, 30000n), row('2026-10', 20000n, 0n),
     ]} />)
-    const bar = screen.getByRole('img', { name: 'Sept 26: Total ₹400.00, Expenses ₹100.00, Investments ₹300.00' })
+    const bar = screen.getByRole('img', { name: 'Sept 26: Total ₹400, Expenses ₹100, Investments ₹300' })
     expect(bar.querySelector('.outlook-trend-expenses')).toHaveAttribute('height', '55')
     expect(bar.querySelector('.outlook-trend-investments')).toHaveAttribute('height', '165')
     expect(bar.querySelector('.outlook-trend-investments')).toHaveAttribute('y', '30')
     fireEvent.focus(bar)
-    expect(document.querySelector('.outlook-trend-details')).toHaveTextContent('Sept 26: Total ₹400.00')
+    expect(document.querySelector('.outlook-trend-details')).toHaveTextContent('Sept 26: Total ₹400')
     fireEvent.click(screen.getByRole('img', { name: /^Oct 26:/ }))
-    expect(document.querySelector('.outlook-trend-details')).toHaveTextContent('Oct 26: Total ₹200.00')
+    expect(document.querySelector('.outlook-trend-details')).toHaveTextContent('Oct 26: Total ₹200')
   })
 
   it('renders a clear zero-data state without invalid geometry', () => {

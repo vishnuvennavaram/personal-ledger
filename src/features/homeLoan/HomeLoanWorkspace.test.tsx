@@ -146,7 +146,8 @@ describe('Home Loan workspace', () => {
     expect((await ledgerRepository.list()).find((record) => record.description.includes('part payment'))?.amount_paise).toBe(600000)
 
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
-    const row = (await screen.findByText('My home bank EMI (assumed paid)')).closest('li')!
+    const row = await waitFor(() => screen.getAllByRole('listitem')
+      .find((item) => item.textContent?.includes('My home bank EMI (assumed paid)'))!)
     expect(row.querySelector('.transaction-value > span')).toBeNull()
     expect(within(row).queryByText(/Manage in/)).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()

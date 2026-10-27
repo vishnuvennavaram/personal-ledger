@@ -255,7 +255,8 @@ describe('Chits workspace', () => {
     expect(await chitRepository.list()).toEqual([])
     expect(await ledgerRepository.list()).toMatchObject([{ type: 'income', amount_paise: 4800000 }])
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
-    const payout = (await screen.findByRole('heading', { name: 'Family chit final payout' })).closest('li')!
+    const payout = (await screen.findByRole('heading', { name: 'Chit payout' })).closest('li')!
+    expect(payout).toHaveTextContent('Family chit final payout')
     expect(payout.querySelector('.transaction-value strong')).toHaveTextContent('+₹48,000.00')
     expect(payout.querySelector('.transaction-value > span')).toBeNull()
     expect(screen.queryByText('Manage in Chits')).not.toBeInTheDocument()

@@ -103,9 +103,9 @@ describe('Equity SIP interface', () => {
     expect(screen.getByRole('region', { name: 'SIP Plan' })).toHaveTextContent('₹100')
 
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
-    expect(await screen.findByText('SIP contribution')).toBeInTheDocument()
-    const historyRow = screen.getByText('SIP contribution').closest('li')
+    const historyRow = (await screen.findByRole('heading', { name: 'SIP' })).closest('li')
     expect(historyRow).not.toBeNull()
+    expect(historyRow).toHaveTextContent('SIP contribution')
     expect(historyRow?.querySelector('.transaction-value > span')).toBeNull()
     expect(within(historyRow as HTMLElement).queryByText(/Manage in/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'SIP' }))
@@ -359,7 +359,7 @@ describe('Equity SIP interface', () => {
     await screen.findByRole('region', { name: 'Monthly projection totals' })
     await user.selectOptions(screen.getByLabelText('Outlook month'), month)
     const sipRow = screen.getByRole('row', { name: /^SIP / })
-    expect(sipRow).toHaveTextContent('₹0.00')
+    expect(sipRow).toHaveTextContent('₹0')
     expect(sipRow.querySelector('.outlook-unpaid')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'SIP' }))

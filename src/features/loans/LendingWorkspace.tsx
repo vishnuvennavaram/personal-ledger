@@ -34,10 +34,16 @@ function LoanTotalTile({ direction, amount, onSelect }: {
   direction: Loan['direction']; amount: string; onSelect?: () => void
 }) {
   const label = `Total ${direction === 'lent' ? 'lent' : 'borrowed'}`
-  const content = <><p>{label}</p><strong>{amount}</strong></>
+  const content = <>
+    <h2>{label}</h2>
+    <div className="record-tile-amount">
+      <span>Principal</span>
+      <strong>{amount}</strong>
+    </div>
+  </>
   return onSelect
-    ? <button className="summary-card equity-clickable-tile loan-total-tile" aria-pressed="false" onClick={onSelect}>{content}</button>
-    : <div className="summary-card loan-total-tile loan-total-detail-tile" role="group" aria-label={label}>{content}</div>
+    ? <button type="button" className="record-tile loan-total-tile" aria-label={label} aria-pressed="false" onClick={onSelect}>{content}</button>
+    : <div className="record-tile loan-total-tile" role="group" aria-label={label}>{content}</div>
 }
 
 function LoanSummaryTile({ loan, balance, direction, asOf, onSelect, onPay, leadingAction, className = '' }: {
@@ -56,7 +62,6 @@ function LoanSummaryTile({ loan, balance, direction, asOf, onSelect, onPay, lead
     amount={formatLoanMoney(balance.total)}
     actions={<button className="primary record-pay-button" aria-label={`Record payment for ${loan.name}`} onClick={onPay}>Pay</button>}
     metadata={<>
-      <div className="record-tile-metadata-item"><span>Amount:</span><strong>{formatLoanMoney(totalLoanPrincipal(loan))}</strong></div>
       <div className="record-tile-metadata-item"><span>Started:</span><strong>{formatDate(loan.start_date)}</strong></div>
       <div className="record-tile-metadata-item"><span>Rate:</span><strong>{loan.annual_rate_bps / 100}%</strong></div>
       <div className="record-tile-metadata-item"><span>Age: </span><strong>{loanAgeLabel(completedLoanMonths(loan.start_date, asOf))}</strong></div>
@@ -197,18 +202,18 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
               </button>}
             </div>
           </div>
-          {!selected && !overall && <section className="loan-groups card" aria-labelledby="personal-loans-title">
+          {!selected && !overall && <section className="loan-groups" aria-labelledby="personal-loans-title">
             <h2 className="sr-only" id="personal-loans-title">{direction === 'lent' ? 'Money lent' : 'Money borrowed'}</h2>
             {!balances.length && <p className="loan-muted">{loans.length ? `No ${direction === 'lent' ? 'lent' : 'borrowed'} loans yet.` : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
             <div className="loan-group-header">
-              <LoanTotalTile direction={direction} amount={formatLoanMoney(totalPrincipal)} onSelect={() => setOverall(true)} />
               <div className="loan-group-actions" role="group" aria-label="Loan management actions">
-                <button className="primary" onClick={() => open({ kind: 'terms' })}>Add loan</button>
+                <button className="primary" onClick={() => open({ kind: 'terms' })}>Add</button>
                 <button className="secondary" disabled={!filtered.length}
-                  onClick={() => { setEditLoanId(''); setEditLoanOpen(true) }}>Edit loan</button>
+                  onClick={() => { setEditLoanId(''); setEditLoanOpen(true) }}>Edit</button>
                 <button className="secondary record-delete-trigger" disabled={!loans.length}
-                  onClick={() => open({ kind: 'deleteLoan' })}>Delete loan</button>
+                  onClick={() => open({ kind: 'deleteLoan' })}>Delete</button>
               </div>
+              <LoanTotalTile direction={direction} amount={formatLoanMoney(totalPrincipal)} onSelect={() => setOverall(true)} />
             </div>
             <div className="loan-tile-list" role="group" aria-label={`${direction === 'lent' ? 'Lent' : 'Borrowed'} loans`}>
               {balances.map(({ loan, balance }) => (

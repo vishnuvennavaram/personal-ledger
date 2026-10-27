@@ -110,7 +110,7 @@ describe('credit cards workflow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
     const forecast = await screen.findByRole('region', { name: 'Monthly projection totals' })
-    expect(within(forecast).getByText('Expenses').parentElement).toHaveTextContent('₹6,300.00')
+    expect(within(forecast).getByText('Expenses').parentElement).toHaveTextContent('₹6,300')
     await user.click(screen.getByRole('button', { name: 'Credit Cards' }))
     await user.click(await screen.findByRole('button', { name: 'Pay / Edit' }))
     await screen.findByRole('textbox', { name: 'Everyday' })

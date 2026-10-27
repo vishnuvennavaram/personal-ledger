@@ -129,7 +129,7 @@ describe('Insurance workspace', () => {
     await user.selectOptions(await screen.findByLabelText('Outlook month'), '2026-11')
     const table = await screen.findByRole('table')
     const november = within(table).getByRole('row', { name: /^Insurance/ })
-    expect(within(november).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Expense', '₹15,000.00 (₹15,000.00 unpaid)'])
+    expect(within(november).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Expense', '₹15,000 (₹15,000 unpaid)'])
 
     await user.click(screen.getByRole('button', { name: 'Insurance' }))
     await user.click(await screen.findByRole('button', { name: 'Pay premium for My car' }))
@@ -144,7 +144,8 @@ describe('Insurance workspace', () => {
     expect(screen.getByRole('article', { name: 'My car' })).toHaveTextContent('CAR-90210')
     expect(screen.getByRole('article', { name: 'My car' })).toHaveTextContent('Car insurer')
     await user.click(screen.getByRole('button', { name: 'Transactions' }))
-    const expense = (await screen.findByText('My car annual premium (2026-11-15)')).closest('li')!
+    const expense = (await screen.findByRole('heading', { name: 'Insurance' })).closest('li')!
+    expect(expense).toHaveTextContent('My car annual premium (2026-11-15)')
     expect(within(expense).queryByText(/Manage in/)).not.toBeInTheDocument()
     expect(within(expense).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
 
