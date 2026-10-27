@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import type { Loan, LoanCommitment, LoanInput, LoanPayment } from '../../types/loan'
+import type { Loan, LoanAdvance, LoanCommitment, LoanInput, LoanPayment } from '../../types/loan'
 import { createId } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
 import { isValidDate, todayLocal } from '../../lib/ledger'
@@ -46,7 +46,7 @@ export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
     return {
       name, platform: loan?.platform ?? 'Personal', direction, principal_paise: parseWholeRupees(principal),
       annual_rate_bps: parseRate(rate), start_date: date,
-      payments: loan?.payments ?? [], commitments: loan?.commitments ?? [],
+      advances: loan?.advances ?? [], payments: loan?.payments ?? [], commitments: loan?.commitments ?? [],
     }
   }
   function payoffFor(input: LoanInput): number {
@@ -143,6 +143,55 @@ export function LoanForm({ loan, initialDirection, onSave, onBusy }: {
       </button>
     </LoanDialog>}
     </>
+  )
+}
+
+export function LoanAdvanceForm({ loan, entry, onSave, onBusy }: {
+  loan: Loan; entry?: LoanAdvance; onSave: (input: LoanInput) => Promise<void>; onBusy: (busy: boolean) => void
+}) {
+  const [date, setDate] = useState(entry?.date ?? todayLocal())
+  const [amount, setAmount] = useState(entry ? String(entry.amount_paise / 100) : '')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [entryId] = useState(() => entry?.id ?? createId())
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    onBusy(true)
+    setError('')
+    try {
+      const advance: LoanAdvance = { id: entryId, date, amount_paise: parseWholeRupees(amount) }
+      const advances = entry
+        ? (loan.advances ?? []).map((item) => item.id === entry.id ? advance : item)
+        : [...(loan.advances ?? []), advance]
+      await onSave(validateLoan({ ...loan, advances }))
+    } catch (reason) {
+      setError(`Not saved. ${errorMessage(reason)} Your entries are still here.`)
+    } finally {
+      setSaving(false)
+      onBusy(false)
+    }
+  }
+
+  return (
+    <form className="loan-entry-form" onSubmit={submit} noValidate>
+      <fieldset disabled={saving}>
+        <p className="loan-entry-context"><strong>{loan.name}</strong><span>Same annual interest rate</span></p>
+        <label htmlFor="advance-date">Advance date</label>
+        <input id="advance-date" type="date" min={loan.start_date} max={todayLocal()} required
+          value={date} onChange={(event) => setDate(event.target.value)} />
+        <label htmlFor="advance-amount">Additional principal (whole INR)</label>
+        <AmountInput id="advance-amount" inputMode="numeric" required value={amount}
+          onChange={(event) => setAmount(event.target.value)} />
+        <p className="form-note">Interest on this amount starts from its advance date. Earlier principal keeps its original date and rate.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+      </fieldset>
+      <button className="primary full-width" type="submit" disabled={saving}>
+        {saving ? 'Saving...' : entry ? 'Save principal advance' : 'Add principal advance'}
+      </button>
+    </form>
   )
 }
 

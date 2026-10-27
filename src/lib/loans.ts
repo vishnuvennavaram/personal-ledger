@@ -1,4 +1,4 @@
-import type { Loan, LoanInput } from '../types/loan'
+import type { Loan, LoanAdvance, LoanInput } from '../types/loan'
 import { isValidDate, todayLocal } from './ledger'
 import { parseAmount } from './money'
 
@@ -31,6 +31,16 @@ export function validateLoan(input: LoanInput, today = todayLocal()): LoanInput 
     throw new Error('Annual rate must be from 0 to 1000%, with at most two decimals.')
   }
   if (!isValidDate(input.start_date) || input.start_date > today) throw new Error('Enter a valid loan date on or before today.')
+  const advances = input.advances ?? []
+  const advanceIds = new Set<string>()
+  for (const advance of advances) {
+    wholeAmount(advance.amount_paise)
+    if (!advance.id || advanceIds.has(advance.id)) throw new Error('Duplicate or missing principal advance ID.')
+    advanceIds.add(advance.id)
+    if (!isValidDate(advance.date) || advance.date < input.start_date || advance.date > today) {
+      throw new Error('Principal advances must be dated on or after the original loan date and not in the future.')
+    }
+  }
   for (const entries of [input.payments, input.commitments]) {
     const ids = new Set<string>()
     for (const entry of entries) {
@@ -50,7 +60,7 @@ export function validateLoan(input: LoanInput, today = todayLocal()): LoanInput 
       throw new Error('Manual interest must be whole rupees from zero to the total payment.')
     }
   }
-  const validated = { ...input, name, platform }
+  const validated = { ...input, name, platform, advances }
   calculateLoan(validated, today)
   return validated
 }
@@ -88,6 +98,11 @@ export interface PaymentAllocation {
   remaining_paise: bigint
 }
 
+export function totalLoanPrincipal(loan: LoanInput): bigint {
+  return BigInt(loan.principal_paise)
+    + (loan.advances ?? []).reduce((total, advance) => total + BigInt(advance.amount_paise), 0n)
+}
+
 export function calculateLoan(loan: LoanInput, asOf: string) {
   if (!isValidDate(asOf)) throw new Error('Choose a valid calculation date.')
   let principal = asOf < loan.start_date ? 0n : BigInt(loan.principal_paise)
@@ -103,6 +118,8 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
   const allocations: PaymentAllocation[] = []
   // Principal is in paise, rate in basis points, and a month has 30 units.
   const denominator = 100n * 10000n * 12n * 30n
+  const advances: LoanAdvance[] = [...(loan.advances ?? [])].sort((a, b) => a.date.localeCompare(b.date))
+  let advanceIndex = 0
 
   function position(date: string) {
     return date === end ? 30 : Math.min(30, Math.round((utc(date) - utc(start)) / 86400000))
@@ -128,9 +145,19 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
     accrueTo(date)
   }
 
+  function applyAdvancesThrough(date: string) {
+    while (advanceIndex < advances.length && advances[advanceIndex].date <= date) {
+      const item = advances[advanceIndex]
+      advance(item.date)
+      principal += BigInt(item.amount_paise)
+      advanceIndex += 1
+    }
+  }
+
   if (asOf >= loan.start_date) {
     for (const payment of [...loan.payments].sort((a, b) => a.date.localeCompare(b.date))) {
       if (payment.date > asOf) continue
+      applyAdvancesThrough(payment.date)
       advance(payment.date)
       const amount = BigInt(payment.amount_paise)
       if (amount > principal + interest) {
@@ -153,6 +180,7 @@ export function calculateLoan(loan: LoanInput, asOf: string) {
         remaining_paise: principal + interest,
       })
     }
+    applyAdvancesThrough(asOf)
     advance(asOf)
   }
   return {

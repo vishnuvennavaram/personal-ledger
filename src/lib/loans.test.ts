@@ -51,6 +51,11 @@ describe('monthly simple-interest engine', () => {
   ])('calculates agreed balance as of %s', (date, principal, interest) => {
     expect(calculateLoan(exampleLoanInput(), date)).toMatchObject({ principal, interest })
   })
+  it('starts interest on an additional advance from its own date', () => {
+    const loan = exampleLoanInput({ advances: [{ id: 'later', date: '2026-02-10', amount_paise: 2000000 }] })
+    expect(calculateLoan(loan, '2026-02-10')).toMatchObject({ principal: 7000000n, interest: 50000n })
+    expect(calculateLoan(loan, '2026-03-10')).toMatchObject({ principal: 7000000n, interest: 120000n })
+  })
   it('adds anniversary interest before applying the payment, interest first', () => {
     const loan = exampleLoanInput({ payments: [payment('a', '2026-02-10', 10000)] })
     const balance = calculateLoan(loan, '2026-02-10')

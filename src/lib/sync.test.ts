@@ -156,13 +156,16 @@ describe('explicit sync engine (not enabled by the app)', () => {
 
   it('syncs valid financial records and file bytes between two isolated local databases', async () => {
     await ledger.add(exampleInput)
-    const loan = await createLoanRepository(name).save(exampleLoanInput({ direction: 'lent' }))
+    const loan = await createLoanRepository(name).save(exampleLoanInput({ direction: 'lent', advances: [
+      { id: 'later-advance', date: '2026-03-10', amount_paise: 2000000 },
+    ] }))
     const document = await createLoanDocumentRepository(name).add(loan.id, new File(['loan file'], 'loan.pdf', { type: 'application/pdf' }))
     const { transport } = cloudFixture()
     expect(await synchronizeAccount(owner, queue, local, transport, () => {})).toEqual({ uploaded: 3 })
     const peerQueue = createLocalWriteQueue(peer)
     expect(await synchronizeAccount(owner, peerQueue, createLocalSyncStore(peer), transport, () => {})).toEqual({ uploaded: 0 })
     expect(await createLedgerRepository(peer).list()).toEqual(await ledger.list())
+    expect((await createLedgerRepository(peer).list()).filter((item) => item.loan_id === loan.id)).toHaveLength(2)
     const documents = await createLoanDocumentRepository(peer).list(loan.id)
     expect(documents[0].id).toBe(document.id)
     expect(await documents[0].file.text()).toBe('loan file')

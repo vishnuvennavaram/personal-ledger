@@ -41,6 +41,41 @@ async function openLoanEditor(name: string) {
 }
 
 describe('personal lending workflow', () => {
+  it('keeps advance details inside one person loan and adds a later tranche', async () => {
+    await loanRepository.save(exampleLoanInput({ advances: [
+      { id: 'later', date: '2026-02-10', amount_paise: 2000000 },
+    ] }))
+    render(<LendingWorkspace />)
+    const user = userEvent.setup()
+    const loanButton = await screen.findByRole('button', { name: 'View details for Test loan' })
+    expect(loanButton.closest('.record-tile')).toHaveTextContent('Amount:₹70,000')
+    expect(screen.queryByText('Additional principal')).not.toBeInTheDocument()
+
+    await user.click(loanButton)
+    const advanceHistory = screen.getByRole('region', { name: 'Additional money' })
+    expect(within(advanceHistory).getByRole('heading', { name: 'Additional money' })).toBeInTheDocument()
+    expect(within(advanceHistory).getByRole('button', { name: 'Add money' })).toHaveClass('primary')
+    expect(advanceHistory).toHaveTextContent('Original principal')
+    expect(advanceHistory).toHaveTextContent('Additional principal')
+    expect(advanceHistory).toHaveTextContent('10 Jan 2026')
+    expect(advanceHistory).toHaveTextContent('10 Feb 2026')
+
+    await user.click(within(advanceHistory).getByRole('button', { name: 'Add money' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Add principal advance' }))
+    fireEvent.change(dialog.getByLabelText('Advance date'), { target: { value: '2026-04-10' } })
+    await user.type(dialog.getByLabelText('Additional principal (whole INR)'), '10000')
+    await user.click(dialog.getByRole('button', { name: 'Add principal advance' }))
+    await screen.findByText('Loan history saved to this browser.')
+
+    const saved = (await loanRepository.list())[0]
+    expect(saved.advances).toHaveLength(2)
+    expect(saved.advances?.[1]).toMatchObject({ date: '2026-04-10', amount_paise: 1000000 })
+    expect(screen.getByRole('region', { name: 'Additional money' })).toHaveTextContent('10 Apr 2026')
+    await user.click(screen.getByRole('button', { name: 'Back to all loans' }))
+    expect(screen.getByRole('button', { name: 'View details for Test loan' }).closest('.record-tile'))
+      .toHaveTextContent('Amount:₹80,000')
+  })
+
   it('generates statements for individual loans and clears them when the calculation date changes', async () => {
     await loanRepository.save(exampleLoanInput())
     render(<LendingWorkspace />)

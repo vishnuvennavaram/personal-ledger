@@ -359,6 +359,22 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
 
 export const ledgerRepository = createLedgerRepository()
 
+function loanInvestmentsMatch(loan: Loan, linked: Transaction[]) {
+  const advances = loan.advances ?? []
+  if (loan.direction === 'borrowed') return linked.length === 0
+  if (linked.length !== advances.length + 1) return false
+  const advanceIds = new Set(advances.map((advance) => advance.id))
+  const original = linked.filter((item) => !advanceIds.has(item.id))
+  return original.length === 1
+    && original[0].type === 'investment'
+    && original[0].category === 'P2P lending'
+    && original[0].amount_paise === loan.principal_paise
+    && original[0].transaction_date === loan.start_date
+    && advances.every((advance) => linked.some((item) => item.id === advance.id
+      && item.type === 'investment' && item.category === 'P2P lending'
+      && item.amount_paise === advance.amount_paise && item.transaction_date === advance.date))
+}
+
 export function createLoanRepository(databaseName = DATABASE_NAME) {
   return {
     async list(): Promise<Loan[]> {
@@ -389,38 +405,60 @@ export function createLoanRepository(databaseName = DATABASE_NAME) {
           }
           const linkedInvestments = current
             ? (await transactionStore.getAll()).filter((item) => item.loan_id === current.id) : []
-          if (linkedInvestments.length > 1
-            || (current?.direction === 'lent' && (linkedInvestments.length !== 1
-              || linkedInvestments[0].type !== 'investment'
-              || linkedInvestments[0].category !== 'P2P lending'
-              || linkedInvestments[0].amount_paise !== current.principal_paise
-              || linkedInvestments[0].transaction_date !== current.start_date))
-            || (current?.direction === 'borrowed' && linkedInvestments.length)) {
+          if (current && !loanInvestmentsMatch(current, linkedInvestments)) {
             throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before changing this loan.')
           }
-          const linkedInvestment = linkedInvestments[0]
+          const currentAdvanceIds = new Set((current?.advances ?? []).map((advance) => advance.id))
+          const originalInvestment = linkedInvestments.find((item) => !currentAdvanceIds.has(item.id))
+          const linkedById = new Map(linkedInvestments.map((item) => [item.id, item]))
           const timestamp = new Date().toISOString()
           const loan: Loan = {
-            ...validated, id: current?.id ?? createId(),
+            ...validated, advances: validated.advances ?? [], id: current?.id ?? createId(),
             created_at: current?.created_at ?? timestamp,
             updated_at: current ? new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString() : timestamp,
           }
           const writes: Promise<unknown>[] = []
           writes.push(Promise.resolve().then(() => current ? loanStore.put(loan) : loanStore.add(loan)))
           if (validated.direction === 'lent') {
+            const advances = loan.advances ?? []
+            const originalId = originalInvestment?.id ?? createId()
+            const desiredIds = new Set([originalId, ...advances.map((advance) => advance.id)])
+            for (const advance of advances) {
+              const collision = await transactionStore.get(advance.id)
+              if (collision && !currentAdvanceIds.has(advance.id)) {
+                throw new Error('A principal advance ID conflicts with another transaction. Reload and try again.')
+              }
+            }
             writes.push(Promise.resolve().then(() => transactionStore.put({
-              id: linkedInvestment?.id ?? createId(),
+              id: originalId,
               type: 'investment',
               amount_paise: validated.principal_paise,
               description: `${validated.name} principal lent`,
               category: 'P2P lending',
               transaction_date: validated.start_date,
               loan_id: loan.id,
-              created_at: linkedInvestment?.created_at ?? timestamp,
+              created_at: originalInvestment?.created_at ?? timestamp,
               updated_at: loan.updated_at,
             } satisfies Transaction)))
-          } else if (linkedInvestment) {
-            writes.push(Promise.resolve().then(() => transactionStore.delete(linkedInvestment.id)))
+            for (const advance of advances) {
+              const existing = linkedById.get(advance.id)
+              writes.push(Promise.resolve().then(() => transactionStore.put({
+                id: advance.id,
+                type: 'investment',
+                amount_paise: advance.amount_paise,
+                description: `${validated.name} additional principal lent`,
+                category: 'P2P lending',
+                transaction_date: advance.date,
+                loan_id: loan.id,
+                created_at: existing?.created_at ?? timestamp,
+                updated_at: loan.updated_at,
+              } satisfies Transaction)))
+            }
+            for (const item of linkedInvestments) {
+              if (!desiredIds.has(item.id)) writes.push(Promise.resolve().then(() => transactionStore.delete(item.id)))
+            }
+          } else {
+            for (const item of linkedInvestments) writes.push(Promise.resolve().then(() => transactionStore.delete(item.id)))
           }
           await Promise.all(writes)
           return loan
@@ -440,13 +478,7 @@ export function createLoanRepository(databaseName = DATABASE_NAME) {
             throw new Error('This loan changed in another tab. Cancel and reload loans before trying again.')
           }
           const linkedInvestments = (await transactionStore.getAll()).filter((item) => item.loan_id === current.id)
-          if (linkedInvestments.length > 1
-            || (current.direction === 'lent' && (linkedInvestments.length !== 1
-              || linkedInvestments[0].type !== 'investment'
-              || linkedInvestments[0].category !== 'P2P lending'
-              || linkedInvestments[0].amount_paise !== current.principal_paise
-              || linkedInvestments[0].transaction_date !== current.start_date))
-            || (current.direction === 'borrowed' && linkedInvestments.length)) {
+          if (!loanInvestmentsMatch(current, linkedInvestments)) {
             throw new Error('The linked P2P investment is missing or invalid. Recovery is needed before deleting this loan.')
           }
           const documents = await transaction.objectStore('loanDocuments').index('loanId').getAllKeys(original.id)
@@ -1875,9 +1907,10 @@ export function validateSyncRecords(records: LocalSyncRecord[]) {
   }
   for (const loan of loans) {
     const linked = transactions.filter((record) => record.loan_id === loan.id)
-    if (loan.direction === 'lent' ? linked.length !== 1 || linked[0].amount_paise !== loan.principal_paise
-      || linked[0].type !== 'investment' || linked[0].category !== 'P2P lending' || linked[0].transaction_date !== loan.start_date
-      : linked.length !== 0) throw new Error('Cloud P2P principal investment is inconsistent.')
+    const savedLoan = loan as unknown as Loan
+    if (!loanInvestmentsMatch(savedLoan, linked as unknown as Transaction[])) {
+      throw new Error('Cloud P2P principal investment is inconsistent.')
+    }
   }
   for (const record of transactions) {
     if ((record.card_payment_id && !stores.get('cardPayments')!.some((payment) => payment.id === record.card_payment_id && payment.id === record.id))

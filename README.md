@@ -21,6 +21,10 @@ First cloud sync starts automatically after login; Auto sync can be turned off.
 
 - Chit payments are recorded only when explicitly confirmed. Elapsed loan EMIs
   are estimates, not bank-confirmed payments.
+- P2P loans can include additional principal advances for the same person. Each
+  advance keeps its own date and earns interest from that date at the loan's
+  shared rate; the loan list shows combined principal and details show each
+  advance separately.
 - Manage linked transactions in their owning section to avoid duplicates.
 - SIP projections are estimates, not live market prices or actual XIRR.
 - The Backup control opens export options. CSV and print-to-PDF reports are

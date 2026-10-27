@@ -19,6 +19,20 @@ describe('monthly loan statement', () => {
       expect(row.openingInterest + row.interestAccrued - row.interestPaid).toBe(row.closingInterest)
     }
   })
+  it('shows additional principal in the period ending on each advance date', () => {
+    const loan = exampleLoanInput({ advances: [
+      { id: 'later', date: '2026-02-10', amount_paise: 2000000 },
+    ] })
+    const rows = monthlyLoanStatement(loan, '2026-03-10')
+    expect(rows[0]).toMatchObject({ additionalPrincipal: 2000000n, closingPrincipal: 7000000n })
+    expect(rows[1]).toMatchObject({ additionalPrincipal: 0n, interestAccrued: 70000n, total: 7120000n })
+    expect(statementColumns).toEqual([
+      'From', 'Opening overall amount', 'Additional principal', 'Interest accrued', 'Repayment', 'Closure amount',
+    ])
+    expect(statementValues(rows[0])).toEqual(['10 Jan 26', '50,000', '20,000', '500', '0', '70,500'])
+    expect(statementTotals(rows)).toEqual(['Total', '', '20,000', '1,200', '0', '71,200'])
+    expect(statementText(loan, '2026-03-10', rows, ',')).toContain('"Additional principal through as-of date (INR)","20,000"')
+  })
   it('honors month-end anchors and payments at inception and excludes future records', () => {
     const loan = exampleLoanInput({
       start_date: '2026-01-31', annual_rate_bps: 0,
@@ -45,24 +59,26 @@ describe('monthly loan statement', () => {
     const csv = statementText(loan, '2026-02-10', rows, ',')
     expect(csv).toContain(`"'=TEST(""x""),\nloan"`)
     expect(csv).toContain('"50,000"')
-    expect(statementColumns).toEqual(['From', 'Opening overall amount', 'Interest accrued', 'Repayment', 'Closure amount'])
-    expect(statementValues(rows[0])).toEqual(['10 Jan 26', '50,000', '500', '0', '50,500'])
+    expect(statementColumns).toEqual([
+      'From', 'Opening overall amount', 'Additional principal', 'Interest accrued', 'Repayment', 'Closure amount',
+    ])
+    expect(statementValues(rows[0])).toEqual(['10 Jan 26', '50,000', '0', '500', '0', '50,500'])
     expect(csv).not.toContain('"Through"')
     expect(csv).toContain('"10 Jan 26"')
     expect(csv).toContain('"10 Feb 26"')
     const copy = statementText(loan, '2026-02-10', rows, '\t')
     expect(copy).toContain("Loan\t'=TEST(\"x\"), loan")
-    expect(copy).toContain('Opening overall amount\tInterest accrued\tRepayment')
+    expect(copy).toContain('Opening overall amount\tAdditional principal\tInterest accrued\tRepayment')
     expect(copy).not.toContain('Amount to close')
   })
   it('combines unpaid interest with principal in the next opening amount', () => {
     const rows = monthlyLoanStatement(exampleLoanInput(), '2026-03-10')
-    expect(statementValues(rows[1])).toEqual(['10 Feb 26', '50,500', '500', '0', '51,000'])
+    expect(statementValues(rows[1])).toEqual(['10 Feb 26', '50,500', '0', '500', '0', '51,000'])
   })
   it('totals accrued interest and repayments without adding monthly balances together', () => {
     const loan = exampleLoanInput({ payments: [payment('p', '2026-02-10', 10000)] })
     const rows = monthlyLoanStatement(loan, '2026-03-10')
-    expect(statementTotals(rows)).toEqual(['Total', '', '905', '10,000', '40,905'])
-    expect(statementText(loan, '2026-03-10', rows, ',')).toContain('"Total","","905","10,000","40,905"')
+    expect(statementTotals(rows)).toEqual(['Total', '', '0', '905', '10,000', '40,905'])
+    expect(statementText(loan, '2026-03-10', rows, ',')).toContain('"Total","","0","905","10,000","40,905"')
   })
 })

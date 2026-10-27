@@ -73,6 +73,23 @@ describe('loan persistence and safe schema upgrade', () => {
     expect(await ledger.list()).toEqual([])
   })
 
+  it('tracks each additional principal advance as an investment on its lending date', async () => {
+    const ledger = createLedgerRepository(name)
+    const saved = await repository.save(exampleLoanInput({ advances: [
+      { id: 'advance-one', date: '2026-03-10', amount_paise: 2000000 },
+    ] }))
+    expect(await ledger.list()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'advance-one', loan_id: saved.id, amount_paise: 2000000, transaction_date: '2026-03-10' }),
+    ]))
+    expect(await ledger.list()).toHaveLength(2)
+
+    const updated = await repository.save({ ...saved, advances: [] }, saved)
+    expect(await ledger.list()).toHaveLength(1)
+    expect((await repository.list())[0].advances).toEqual([])
+    await repository.remove(updated)
+    expect(await ledger.list()).toEqual([])
+  })
+
   it('migrates existing SIP allocations into one investment and adds lent P2P principal', async () => {
     const old = await openDB(name, 8, { upgrade(database) {
       database.createObjectStore('transactions', { keyPath: 'id' }).createIndex('transaction_date', 'transaction_date')

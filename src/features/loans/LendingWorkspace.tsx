@@ -6,9 +6,9 @@ import { loanRepository } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
 import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, isValidDate, todayLocal } from '../../lib/ledger'
-import { calculateLoan, completedLoanMonths } from '../../lib/loans'
+import { calculateLoan, completedLoanMonths, totalLoanPrincipal } from '../../lib/loans'
 import { formatLoanMoney } from '../../lib/money'
-import { LoanDialog, LoanEntryForm, LoanForm } from './LoanForms'
+import { LoanAdvanceForm, LoanDialog, LoanEntryForm, LoanForm } from './LoanForms'
 import { LoanCashFlow } from './LoanCashFlow'
 import { LoanStatement } from './LoanStatement'
 import { LoanDocuments } from './LoanDocuments'
@@ -18,7 +18,8 @@ import './loans.css'
 type Editor =
   | { kind: 'terms'; loan?: Loan }
   | { kind: 'payment'; loan: Loan; entryId?: string }
-  | { kind: 'remove'; loan: Loan; field?: 'payments'; entryId?: string }
+  | { kind: 'advance'; loan: Loan; entryId?: string }
+  | { kind: 'remove'; loan: Loan; field?: 'payments' | 'advances'; entryId?: string }
   | { kind: 'deleteLoan'; loan?: Loan }
 
 function loanAgeLabel(months: number): string {
@@ -55,7 +56,7 @@ function LoanSummaryTile({ loan, balance, direction, asOf, onSelect, onPay, lead
     amount={formatLoanMoney(balance.total)}
     actions={<button className="primary record-pay-button" aria-label={`Record payment for ${loan.name}`} onClick={onPay}>Pay</button>}
     metadata={<>
-      <div className="record-tile-metadata-item"><span>Amount:</span><strong>{formatLoanMoney(loan.principal_paise)}</strong></div>
+      <div className="record-tile-metadata-item"><span>Amount:</span><strong>{formatLoanMoney(totalLoanPrincipal(loan))}</strong></div>
       <div className="record-tile-metadata-item"><span>Started:</span><strong>{formatDate(loan.start_date)}</strong></div>
       <div className="record-tile-metadata-item"><span>Rate:</span><strong>{loan.annual_rate_bps / 100}%</strong></div>
       <div className="record-tile-metadata-item"><span>Age: </span><strong>{loanAgeLabel(completedLoanMonths(loan.start_date, asOf))}</strong></div>
@@ -129,9 +130,10 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
     setActionError('')
     try {
       if (editor.kind === 'remove' && editor.field) {
-        const saved = await loanRepository.save({
-          ...loan, [editor.field]: loan[editor.field].filter((item) => item.id !== editor.entryId),
-        }, loan)
+        const input = editor.field === 'payments'
+          ? { ...loan, payments: loan.payments.filter((item) => item.id !== editor.entryId) }
+          : { ...loan, advances: (loan.advances ?? []).filter((item) => item.id !== editor.entryId) }
+        const saved = await loanRepository.save(input, loan)
         setLoans((current) => current.map((item) => item.id === saved.id ? saved : item))
       } else {
         await loanRepository.remove(loan)
@@ -158,10 +160,14 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
   const filtered = loans.filter((loan) => loan.direction === direction)
   const selected = overall ? undefined : filtered.find((loan) => loan.id === selectedId)
   const balances = filtered.map((loan) => ({ loan, balance: calculateLoan(loan, asOf) }))
-  const totalOriginalPrincipal = balances.reduce((total, item) => total + BigInt(item.loan.principal_paise), 0n)
+  const totalPrincipal = balances.reduce((total, item) => total + totalLoanPrincipal(item.loan), 0n)
   const totalRepaid = balances.reduce((total, item) => total + item.balance.paid, 0n)
   const totalInterestPaid = balances.reduce((total, item) => total + item.balance.interestPaid, 0n)
   const selectedBalance = selected ? calculateLoan(selected, asOf) : undefined
+  const selectedAdvances = selected ? [
+    { id: 'original', date: selected.start_date, amount_paise: selected.principal_paise, original: true },
+    ...(selected.advances ?? []).map((advance) => ({ ...advance, original: false })),
+  ].sort((a, b) => a.date.localeCompare(b.date)) : []
 
   return (
     <section aria-labelledby="lending-title" className="lending-workspace">
@@ -195,7 +201,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
             <h2 className="sr-only" id="personal-loans-title">{direction === 'lent' ? 'Money lent' : 'Money borrowed'}</h2>
             {!balances.length && <p className="loan-muted">{loans.length ? `No ${direction === 'lent' ? 'lent' : 'borrowed'} loans yet.` : 'No loans yet. Start with an original loan, then add its repayment history.'}</p>}
             <div className="loan-group-header">
-              <LoanTotalTile direction={direction} amount={formatLoanMoney(totalOriginalPrincipal)} onSelect={() => setOverall(true)} />
+              <LoanTotalTile direction={direction} amount={formatLoanMoney(totalPrincipal)} onSelect={() => setOverall(true)} />
               <div className="loan-group-actions" role="group" aria-label="Loan management actions">
                 <button className="primary" onClick={() => open({ kind: 'terms' })}>Add loan</button>
                 <button className="secondary" disabled={!filtered.length}
@@ -221,6 +227,36 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12" /></svg>
                 </button>}
                 onPay={() => open({ kind: 'payment', loan: selected })} />
+              <section className="loan-history loan-principal-advances" aria-label="Additional money">
+                <div className="section-heading">
+                  <h4>Additional money</h4>
+                  <button className="primary loan-add-advance-button"
+                    onClick={() => open({ kind: 'advance', loan: selected })}>Add money</button>
+                </div>
+                <ul className="loan-entry-list">{selectedAdvances.map((advance) => (
+                  <li key={advance.id}>
+                    <div className="loan-payment-header">
+                      <div className="loan-payment-primary">
+                        <span className="loan-payment-mark" aria-hidden="true">{advance.original ? '+' : '↗'}</span>
+                        <time dateTime={advance.date}>{formatDate(advance.date)}</time>
+                        <span className="loan-payment-separator" aria-hidden="true">|</span>
+                        <span className="loan-payment-amount">{formatLoanMoney(advance.amount_paise)}</span>
+                        <span className="loan-muted">{advance.original ? 'Original principal' : 'Additional principal'}</span>
+                      </div>
+                      {!advance.original && <div className="loan-actions">
+                        <button className="text-button p2p-icon-button" aria-label={`Edit advance on ${advance.date}`}
+                          title="Edit principal advance" onClick={() => open({ kind: 'advance', loan: selected, entryId: advance.id })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+                        </button>
+                        <button className="text-button danger p2p-icon-button" aria-label={`Remove advance on ${advance.date}`}
+                          title="Remove principal advance" onClick={() => open({ kind: 'remove', loan: selected, field: 'advances', entryId: advance.id })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v7m4-7v7" /></svg>
+                        </button>
+                      </div>}
+                    </div>
+                  </li>
+                ))}</ul>
+              </section>
               <div className="loan-statement-action">
                 <LoanStatement key={`${selected.id}:${selected.updated_at}:${asOf}`} loan={selected} asOf={asOf} />
               </div>
@@ -269,7 +305,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
                 <h2 id="loan-totals-title">Total</h2>
               </div>
             </div>
-            <LoanTotalTile direction={direction} amount={formatLoanMoney(totalOriginalPrincipal)} />
+            <LoanTotalTile direction={direction} amount={formatLoanMoney(totalPrincipal)} />
             <div className="loan-total-summary" role="group" aria-label="Overall loan totals">
               <div><span>{direction === 'lent' ? 'Interest earned so far' : 'Interest paid so far'}</span>
                 <strong>{formatLoanMoney(totalInterestPaid)}</strong></div>
@@ -281,10 +317,13 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
         </>
       )}
       {editor && (
-        <LoanDialog busy={busy} onCancel={() => setEditor(null)} className={editor.kind === 'payment' ? 'loan-entry-dialog' : ''}
+        <LoanDialog busy={busy} onCancel={() => setEditor(null)} className={editor.kind === 'payment' || editor.kind === 'advance' ? 'loan-entry-dialog' : ''}
           title={editor.kind === 'terms' ? editor.loan ? 'Edit loan' : 'New loan'
-          : editor.kind === 'remove' ? 'Remove saved record?' : editor.kind === 'deleteLoan' ? 'Delete loan' : 'Record repayment'}>
+          : editor.kind === 'remove' ? 'Remove saved record?' : editor.kind === 'deleteLoan' ? 'Delete loan'
+          : editor.kind === 'advance' ? editor.entryId ? 'Edit principal advance' : 'Add principal advance' : 'Record repayment'}>
           {editor.kind === 'terms' && <LoanForm loan={editor.loan} initialDirection={direction} onSave={save} onBusy={setBusy} />}
+          {editor.kind === 'advance' && <LoanAdvanceForm loan={editor.loan}
+            entry={editor.loan.advances?.find((item) => item.id === editor.entryId)} onSave={save} onBusy={setBusy} />}
           {editor.kind === 'payment' && <LoanEntryForm loan={editor.loan} kind="payment"
             entry={editor.loan.payments.find((item) => item.id === editor.entryId)} onSave={save} onBusy={setBusy} />}
           {editor.kind === 'deleteLoan' && <>

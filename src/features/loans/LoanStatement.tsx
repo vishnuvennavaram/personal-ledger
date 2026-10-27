@@ -63,6 +63,10 @@ export function LoanStatement({ loan, asOf }: { loan: Loan; asOf: string }) {
         <div className="loan-statement">
           <h3>{loan.name} — Monthly statement</h3>
           <p className="loan-muted">{loan.direction === 'lent' ? 'Lent' : 'Borrow'} · Original principal {formatLoanMoney(loan.principal_paise)}
+            {' · '}Additional principal {formatLoanMoney((loan.advances ?? []).filter((advance) => advance.date <= asOf)
+              .reduce((total, advance) => total + BigInt(advance.amount_paise), 0n))}
+            {' · '}Combined principal {formatLoanMoney(BigInt(loan.principal_paise) + (loan.advances ?? [])
+              .filter((advance) => advance.date <= asOf).reduce((total, advance) => total + BigInt(advance.amount_paise), 0n))}
             {' · '}Annual rate {loan.annual_rate_bps / 100}% · Started {statementDate(loan.start_date)} · As of {statementDate(asOf)}</p>
           <div className="loan-table-scroll" role="region" aria-label="Monthly loan statement amounts" tabIndex={0}>
             <table className="loan-table">

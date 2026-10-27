@@ -11,6 +11,12 @@ export interface LoanCommitment {
   amount_paise: number
 }
 
+export interface LoanAdvance {
+  id: string
+  date: string
+  amount_paise: number
+}
+
 export interface LoanInput {
   name: string
   platform: string
@@ -18,6 +24,7 @@ export interface LoanInput {
   principal_paise: number
   annual_rate_bps: number
   start_date: string
+  advances?: LoanAdvance[]
   payments: LoanPayment[]
   commitments: LoanCommitment[]
 }

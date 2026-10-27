@@ -7,7 +7,9 @@ import { LoanStatement } from './LoanStatement'
 describe('monthly statement actions', () => {
   it('generates on demand, copies the table, prints and downloads CSV', async () => {
     const user = userEvent.setup()
-    render(<LoanStatement loan={exampleLoan()} asOf="2026-03-25" />)
+    render(<LoanStatement loan={exampleLoan({ advances: [
+      { id: 'later', date: '2026-02-10', amount_paise: 2000000 },
+    ] })} asOf="2026-03-25" />)
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Generate monthly statement' }))
     expect(screen.getByText(/Original principal/)).toHaveTextContent('Annual rate')
@@ -15,7 +17,9 @@ describe('monthly statement actions', () => {
     expect(screen.queryByText(/Each row ends/)).not.toBeInTheDocument()
     expect(screen.getAllByRole('row')).toHaveLength(5)
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
-      .toEqual(['From', 'Opening overall amount', 'Interest accrued', 'Repayment', 'Closure amount'])
+      .toEqual(['From', 'Opening overall amount', 'Additional principal', 'Interest accrued', 'Repayment', 'Closure amount'])
+    expect(screen.getByText(/Additional principal ₹20,000 · Combined principal ₹70,000/)).toBeInTheDocument()
+    expect(screen.getAllByRole('cell', { name: '20,000' })).toHaveLength(2)
     expect(screen.getByRole('rowheader', { name: 'Total' })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Through' })).not.toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '10 Jan 26' })).toBeInTheDocument()
