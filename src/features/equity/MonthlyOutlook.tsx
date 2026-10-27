@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Transaction } from '../../types/transaction'
 import { cardRepository, chitRepository, equitySipRepository, homeLoanRepository, personalLoanRepository, insuranceRepository, ledgerRepository, loanRepository } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
 import { defaultOutlookMonth, monthlyOutlookTrends, selectedMonthOutlook } from '../../lib/monthlyOutlook'
@@ -13,11 +14,15 @@ import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { MonthlyOutflowTrends } from './MonthlyOutflowTrends'
 import './equity.css'
 
-export function MonthlyOutlook() {
+export function MonthlyOutlook({ revision = 0, onEditRecurringIncome }: {
+  revision?: number; onEditRecurringIncome?: (transaction: Transaction) => void
+}) {
   const [data, setData] = useState<OutlookData | null>(null)
   const [month, setMonth] = useState(todayLocal().slice(0, 7))
   const [trendsOpen, setTrendsOpen] = useState(false)
+  const [recurringDialogOpen, setRecurringDialogOpen] = useState(false)
   const manualMonth = useRef(false)
+  const recurringDialog = useRef<HTMLDialogElement>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const load = useCallback(() => equitySipRepository.list().then(async (equity) => {
@@ -42,7 +47,13 @@ export function MonthlyOutlook() {
     }).catch((reason: unknown) => {
       setLoadError(`Could not load monthly projections. ${errorMessage(reason)} Saved records have not been cleared.`)
     }).finally(() => setLoading(false)), [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, revision])
+  useEffect(() => {
+    const dialog = recurringDialog.current
+    if (!dialog) return
+    if (recurringDialogOpen && !dialog.open) dialog.showModal()
+    else if (!recurringDialogOpen && dialog.open) dialog.close()
+  }, [recurringDialogOpen])
   const refreshAfterSync = useCallback(() => { void load() }, [load])
   useSyncRefresh(refreshAfterSync)
   function reload() {
@@ -53,6 +64,8 @@ export function MonthlyOutlook() {
     void load()
   }
   const projection = data ? selectedMonthOutlook(data, month) : null
+  const recurringInflows = data?.transactions.filter((transaction) =>
+    transaction.type === 'income' && transaction.recurrence_end_date) ?? []
   const current = todayLocal().slice(0, 7)
   const months = Array.from({ length: 241 }, (_, index) => cardMonthOffset(current, index - 120))
   for (const record of data?.transactions ?? []) {
@@ -69,6 +82,7 @@ export function MonthlyOutlook() {
     ['Personal loan', 'Expense', projection.personalLoan, projection.unpaid.personalLoan],
     ['Insurance', 'Expense', projection.insurance, projection.unpaid.insurance],
     ['Expenses', 'Expense', projection.regularExpenses, 0n],
+    ['Inflow', 'Income', projection.inflow, 0n],
   ] as const : []
   return <section className="equity-workspace" aria-labelledby="outlook-title">
     <div className="welcome"><div className="page-heading-content">
@@ -86,6 +100,7 @@ export function MonthlyOutlook() {
     </select>}
     <button className="secondary outlook-trends-toggle" aria-expanded={trendsOpen} aria-controls="outlook-trends"
       onClick={() => setTrendsOpen((open) => !open)}>Trends</button>
+    <p className="outlook-net-note">Net outflow = expenses + investments - inflow</p>
     </div>
     {!loading && !loadError && data && !trendsOpen && data.insuranceReminders.length > 0 && <section
       className="card outlook-insurance-reminders" aria-label="Insurance renewals due within 60 days">
@@ -101,10 +116,30 @@ export function MonthlyOutlook() {
       <button className="text-button" onClick={reload}>Retry loading</button>
     </> : trendsOpen && data ? <MonthlyOutflowTrends key={month} rows={monthlyOutlookTrends(data, month)} month={month} />
       : projection && <>
-      <section className="summary-grid" aria-label="Monthly projection totals">
-        <article className="summary-card"><p>Projected outflow</p><strong>{formatMoney(projection.totalOutflow, true)}</strong></article>
+      <section className="summary-grid outlook-summary-grid" aria-label="Monthly projection totals">
+        <article className="summary-card" aria-label="Net outflow">
+          <p className="outlook-outflow-heading">Net outflow
+            <span className="outlook-projection-icon" role="img" aria-label="Projected net outflow" title="Projected net outflow">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12 6 8l3 2 5-6M10 4h4v4" /></svg>
+            </span>
+          </p>
+          <strong>{formatMoney(projection.netOutflow, true)}</strong>
+        </article>
         <article className="summary-card"><p>Investments</p><strong>{formatMoney(projection.investments, true)}</strong></article>
         <article className="summary-card"><p>Expenses</p><strong>{formatMoney(projection.expenses, true)}</strong></article>
+        <article className="summary-card outlook-inflow-card">
+          <div className="outlook-inflow-heading">
+            <p>Inflow <span className="outlook-projection-icon" role="img" aria-label="Projected inflow" title="Projected inflow">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12 6 8l3 2 5-6M10 4h4v4" /></svg>
+            </span></p>
+            <button className="text-button loan-icon-button outlook-inflow-edit" aria-label="Manage recurring inflows"
+              title="Manage recurring inflows" aria-haspopup="dialog" aria-controls="recurring-inflows-dialog"
+              onClick={() => setRecurringDialogOpen(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+            </button>
+          </div>
+          <strong>{formatMoney(projection.inflow, true)}</strong>
+        </article>
       </section>
       <div className="loan-table-scroll" role="region" aria-label="Selected month breakdown" tabIndex={0}>
         <table className="loan-table"><thead><tr><th scope="col">Section</th><th scope="col">Type</th><th scope="col">Amount</th></tr></thead>
@@ -121,5 +156,29 @@ export function MonthlyOutlook() {
         </table>
       </div>
     </>}
+    <dialog ref={recurringDialog} id="recurring-inflows-dialog" className="editor-dialog outlook-recurring-dialog"
+      aria-labelledby="recurring-inflows-title"
+      onCancel={(event) => { event.preventDefault(); setRecurringDialogOpen(false) }}
+      onClose={() => setRecurringDialogOpen(false)}>
+      <div className="section-heading">
+        <h2 id="recurring-inflows-title">Recurring inflows</h2>
+        <button className="text-button" aria-label="Close recurring inflows" onClick={() => setRecurringDialogOpen(false)}>Close</button>
+      </div>
+      {recurringInflows.length ? <ul className="outlook-recurring-list">{recurringInflows.map((transaction) => (
+        <li key={transaction.id}>
+          <div>
+            <strong>{transaction.description || transaction.category}</strong>
+            <span>{transaction.category} · {formatMoney(transaction.amount_paise, true)}</span>
+            <small>{formatDate(transaction.transaction_date)} · Monthly through {formatDate(transaction.recurrence_end_date!)}</small>
+          </div>
+          <button className="text-button" disabled={!onEditRecurringIncome}
+            aria-label={`Edit recurring inflow ${transaction.description || transaction.category}`}
+            onClick={() => {
+              setRecurringDialogOpen(false)
+              onEditRecurringIncome?.(transaction)
+            }}>Edit</button>
+        </li>
+      ))}</ul> : <p>No recurring inflows. Add an income transaction and choose Repeat monthly.</p>}
+    </dialog>
   </section>
 }

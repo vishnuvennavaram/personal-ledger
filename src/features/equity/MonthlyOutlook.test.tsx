@@ -27,6 +27,7 @@ describe('next month outlook', () => {
     const user = userEvent.setup()
     const view = render(<MonthlyOutlook />)
     await screen.findByRole('region', { name: 'Monthly projection totals' })
+    expect(screen.getByText('Net outflow = expenses + investments - inflow')).toBeInTheDocument()
     let toggle = screen.getByRole('button', { name: 'Trends' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('region', { name: 'Monthly outflow trends' })).not.toBeInTheDocument()
@@ -66,7 +67,7 @@ describe('next month outlook', () => {
     await user.click(toggle)
     expect(screen.queryByRole('region', { name: 'Monthly outflow trends' })).not.toBeInTheDocument()
   })
-  it('sums all sections into exactly three next-month totals with no historical double counting', async () => {
+  it('sums outflow, investments, expenses and inflow without historical double counting', async () => {
     await homeLoanRepository.save(homeLoanInput({ annual_rate_bps: 0 }))
     await personalLoanRepository.save(homeLoanInput({ name: 'Personal bank', annual_rate_bps: 0, emi_paise: 500000 }))
     await insuranceRepository.save(insuranceInput({ annual_premium_paise: 4800000 }))
@@ -87,24 +88,30 @@ describe('next month outlook', () => {
     await cardRepository.savePayment({ cardId: card.id, month: '2026-09', date: '2026-09-01', amount_paise: 600000 })
     await cardRepository.savePayment({ cardId: card.id, month: '2026-10', date: '2026-10-01', amount_paise: 1000000 })
     await ledgerRepository.add({ ...exampleInput, type: 'expense', transaction_date: '2026-09-01', amount_paise: 60000 })
+    await ledgerRepository.add({ ...exampleInput, type: 'income', category: 'Rent', description: 'Monthly rent',
+      transaction_date: '2026-10-10', recurrence_end_date: '2027-01-10', amount_paise: 3000000 })
     render(<MonthlyOutlook />)
     const totals = await screen.findByRole('region', { name: 'Monthly projection totals' })
     await userEvent.selectOptions(screen.getByLabelText('Outlook month'), '2026-11')
     expect(screen.getByRole('combobox', { name: 'Outlook month' })).toHaveValue('2026-11')
     expect(screen.queryByRole('heading', { name: 'November 2026' })).not.toBeInTheDocument()
-    expect(within(totals).getAllByRole('article')).toHaveLength(3)
+    expect(within(totals).getAllByRole('article')).toHaveLength(4)
     expect(within(totals).getByText('Expenses').parentElement).toHaveTextContent('₹71,100')
     expect(within(totals).getByText('Investments').parentElement).toHaveTextContent('₹14,000')
-    expect(within(totals).getByText('Projected outflow').parentElement).toHaveTextContent('₹85,100')
+    expect(within(totals).getByText('Inflow', { exact: false }).closest('article')).toHaveTextContent('₹30,000')
+    expect(within(totals).getByRole('img', { name: 'Projected inflow' })).toBeInTheDocument()
+    expect(within(totals).getByRole('article', { name: 'Net outflow' })).toHaveTextContent('₹55,100')
+    expect(within(totals).getByRole('img', { name: 'Projected net outflow' })).toBeInTheDocument()
     const breakdown = screen.getByRole('table')
     for (const [label, amount] of [
       ['P2P repayments', '₹9,000'], ['Credit cards', '₹8,000'],
       ['SIP', '₹2,000'], ['Chits', '₹3,000'], ['Home loan', '₹10,000'],
       ['Personal loan', '₹5,000'], ['Insurance', '₹48,000'], ['Expenses', '₹100'],
+      ['Inflow', '₹30,000'],
     ]) {
       expect(within(breakdown).getByRole('row', { name: new RegExp(`^${label} `) })).toHaveTextContent(amount)
       expect(within(breakdown).getByRole('row', { name: new RegExp(`^${label} `) }).querySelector('.outlook-unpaid') !== null)
-        .toBe(label !== 'Expenses')
+        .toBe(label !== 'Expenses' && label !== 'Inflow')
     }
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(screen.queryByText(/average of|Consumed expenses are|Future SIP/)).not.toBeInTheDocument()

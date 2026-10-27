@@ -21,8 +21,8 @@ async function openForm() {
   await screen.findByText('A fresh start for your finances')
   await user.click(screen.getByRole('button', { name: 'Add transaction' }))
   await user.type(screen.getByLabelText('Amount (INR)'), '125.50')
-  await user.type(screen.getByLabelText('Description'), 'Groceries')
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Category (optional)' }), 'Food & groceries')
+  await user.type(screen.getByLabelText('Description (optional)'), 'Groceries')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'Food & groceries')
   return user
 }
 
@@ -44,7 +44,7 @@ describe('ledger interface', () => {
 
     fireEvent(window, new Event(LEDGER_SYNC_APPLIED_EVENT))
 
-    expect(await screen.findByText('Synced from cloud')).toBeInTheDocument()
+    expect(await screen.findByText(/Synced from cloud/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Transactions' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText('Opening your local ledger...')).not.toBeInTheDocument()
   })
@@ -182,20 +182,70 @@ describe('ledger interface', () => {
     expect(screen.queryByRole('region', { name: 'Reminders' })).not.toBeInTheDocument()
   })
 
-  it('saves Other when the optional category is left untouched', async () => {
+  it('requires a category and defaults it to Other', async () => {
     render(<App />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByText('A fresh start for your finances')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
-    const category = screen.getByRole('combobox', { name: 'Category (optional)' })
+    const category = screen.getByRole('combobox', { name: 'Category' })
     expect(category).toHaveValue('Other')
-    expect(category).not.toBeRequired()
+    expect(category).toBeRequired()
     await user.type(screen.getByLabelText('Amount (INR)'), '10.00')
-    await user.type(screen.getByLabelText('Description'), 'Uncategorized purchase')
+    await user.type(screen.getByLabelText('Description (optional)'), 'Uncategorized purchase')
     await user.click(screen.getByRole('button', { name: 'Save transaction' }))
     await screen.findByText('Transaction saved to this browser.')
     expect((await ledgerRepository.list())[0].category).toBe('Other')
+  })
+
+  it('saves a recurring passive-income transaction with an end date', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await screen.findByText('A fresh start for your finances')
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    await user.click(screen.getByRole('button', { name: 'Income' }))
+    const category = screen.getByRole('combobox', { name: 'Category' })
+    expect(within(category).getByRole('option', { name: 'Rent' })).toBeInTheDocument()
+    expect(within(category).getByRole('option', { name: 'Family transaction' })).toBeInTheDocument()
+    await user.selectOptions(category, 'Rent')
+    expect(screen.getByLabelText('Amount (INR)')).toHaveAttribute('inputmode', 'numeric')
+    expect(screen.getByLabelText('Amount (INR)')).toHaveAttribute('placeholder', '0')
+    await user.type(screen.getByLabelText('Amount (INR)'), '25000')
+    await user.click(screen.getByRole('checkbox', { name: 'Repeat monthly' }))
+    fireEvent.change(screen.getByLabelText('Repeat through (inclusive)'), { target: { value: '2027-01-31' } })
+    await user.click(screen.getByRole('button', { name: 'Save transaction' }))
+    await screen.findByText('Transaction saved to this browser.')
+    expect(await ledgerRepository.list()).toMatchObject([{
+      type: 'income', category: 'Rent', description: 'Rent', recurrence_end_date: '2027-01-31',
+    }])
+    expect(screen.getByRole('heading', { name: 'Rent' }).closest('li'))
+      .toHaveTextContent(/Monthly through\s+31 Jan 2027/)
+  })
+
+  it('opens recurring inflows from the outlook edit icon and loads a series for editing', async () => {
+    await ledgerRepository.add({ ...exampleInput, type: 'income', category: 'Rent', description: 'Monthly rent',
+      amount_paise: 2500000, transaction_date: '2026-10-10', recurrence_end_date: '2027-10-10' })
+    await ledgerRepository.add({ ...exampleInput, type: 'income', category: 'Family transaction', description: 'Family support',
+      amount_paise: 1000000, transaction_date: '2026-10-15', recurrence_end_date: '2027-06-15' })
+    const user = userEvent.setup()
+    render(<App />)
+    const totals = await screen.findByRole('region', { name: 'Monthly projection totals' })
+    await user.click(within(totals).getByRole('button', { name: 'Manage recurring inflows' }))
+    const dialog = screen.getByRole('dialog', { name: 'Recurring inflows' })
+    expect(dialog).toHaveTextContent('Monthly rent')
+    expect(dialog).toHaveTextContent('Family support')
+    await user.click(within(dialog).getByRole('button', { name: 'Edit recurring inflow Monthly rent' }))
+    expect(screen.getByRole('dialog', { name: 'Edit transaction' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Rent')
+    expect(screen.getByLabelText('Repeat through (inclusive)')).toHaveValue('2027-10-10')
+    fireEvent.change(screen.getByLabelText('Repeat through (inclusive)'), { target: { value: '2026-10-10' } })
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(async () => expect((await ledgerRepository.list()).find((transaction) => transaction.description === 'Monthly rent')?.recurrence_end_date)
+      .toBe('2026-10-10'))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Monthly projection totals' }))
+      .getByText('Inflow', { exact: false }).closest('article')).toHaveTextContent('₹10,000'))
+    expect(await ledgerRepository.list()).toHaveLength(2)
   })
 
   it('switches directly from Salary to another category when editing', async () => {
@@ -204,7 +254,7 @@ describe('ledger interface', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
-    const category = screen.getByRole('combobox', { name: 'Category (optional)' })
+    const category = screen.getByRole('combobox', { name: 'Category' })
     expect(category).toHaveValue('Salary')
     await user.selectOptions(category, 'Transport')
     await user.selectOptions(category, 'Other')
@@ -219,7 +269,7 @@ describe('ledger interface', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Transactions' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
-    expect(screen.getByRole('combobox', { name: 'Category (optional)' })).toHaveValue('My custom category')
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('My custom category')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await screen.findByText('Transaction saved to this browser.')
     expect((await ledgerRepository.list())[0].category).toBe('My custom category')
@@ -267,7 +317,7 @@ describe('ledger interface', () => {
     vi.spyOn(ledgerRepository, 'add').mockRejectedValueOnce(new DOMException('Storage quota exceeded', 'QuotaExceededError'))
     await user.click(screen.getByRole('button', { name: 'Save transaction' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage quota exceeded')
-    expect(screen.getByLabelText('Description')).toHaveValue('Groceries')
+    expect(screen.getByLabelText('Description (optional)')).toHaveValue('Groceries')
     expect(screen.queryByText('Transaction saved to this browser.')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save transaction' }))
     await screen.findByText('Transaction saved to this browser.')
@@ -302,7 +352,8 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary', amount_paise: 1000000, transaction_date: todayLocal() })
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
-    await screen.findByRole('button', { name: 'Edit Salary' })
+    await screen.findByRole('heading', { name: 'Salary' })
+    expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Ledger totals' })).not.toBeInTheDocument()
@@ -314,7 +365,8 @@ describe('ledger interface', () => {
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit Groceries' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
-    expect(screen.getByRole('button', { name: 'Edit Salary' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit Groceries' })).toBeInTheDocument()
   })
 
   it('opens optional inclusive month-range filters from the icon and preserves them when collapsed', async () => {
@@ -376,7 +428,8 @@ describe('ledger interface', () => {
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
     await user.click(screen.getByRole('button', { name: 'Show all' }))
-    expect(screen.getByRole('button', { name: 'Edit Salary' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit Groceries' })).toBeInTheDocument()
     expect(await ledgerRepository.list()).toHaveLength(2)
   })
 

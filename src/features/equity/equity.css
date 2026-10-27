@@ -1,4 +1,16 @@
 .equity-workspace .welcome { flex-direction: row; }
+.summary-grid.outlook-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.outlook-outflow-heading { display: flex; align-items: center; gap: 5px; }
+.outlook-inflow-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.outlook-inflow-heading > p { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
+.outlook-projection-icon { display: inline-grid; place-items: center; width: 17px; height: 17px; color: #946200; }
+.outlook-projection-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.outlook-recurring-dialog { width: min(520px, calc(100% - 24px)); }
+.outlook-recurring-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.outlook-recurring-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #e6ebe6; }
+.outlook-recurring-list li > div { display: grid; gap: 3px; min-width: 0; }
+.outlook-recurring-list li strong { overflow-wrap: anywhere; }
+.outlook-recurring-list li span, .outlook-recurring-list li small { color: #647168; font-size: .78rem; }
 .equity-workspace .welcome h1 { margin: 0; }
 .equity-workspace .welcome p { margin-bottom: 0; }
 .equity-workspace .welcome .equity-valuation-reminder { margin: 3px 0 0; color: #69766d; font-size: .75rem; }
@@ -164,13 +176,22 @@
   .equity-section-heading { align-items: stretch; flex-direction: column; }
 }
 @media (max-width: 760px) {
+  .summary-grid.outlook-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .outlook-outflow-short { display: none; }
+
   .equity-estimate-content { grid-template-columns: minmax(0, 1fr); }
 }
 .outlook-month-control { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; }
+
+  @media (max-width: 600px) {
+    .outlook-outflow-full { display: none; }
+    .outlook-outflow-short { display: inline-flex; align-items: center; gap: 4px; }
+  }
 .outlook-month-control select { width: auto; min-width: 0; max-width: 100%; padding: 12px 36px 12px 16px; border: 2px solid var(--accent); background-color: var(--accent-soft); color: var(--accent); font-size: 1.1rem; font-weight: 700; cursor: pointer; }
 .outlook-month-control { flex-wrap: wrap; }
 .outlook-month-control .outlook-month-button { padding: 12px 16px; border: 2px solid var(--accent-border); font-size: 1.1rem; font-weight: 700; }
 .outlook-month-control .outlook-trends-toggle { margin-left: auto; flex-shrink: 0; }
+.outlook-net-note { flex: 0 0 100%; margin: -6px 0 0; color: #78837a; font-size: .65rem; line-height: 1.2; }
 .outlook-trends-toggle[aria-expanded="true"] { background: var(--accent); color: #fff; }
 .outlook-trends { margin: 20px 0; }
 .outlook-trends .section-heading { flex-wrap: wrap; }

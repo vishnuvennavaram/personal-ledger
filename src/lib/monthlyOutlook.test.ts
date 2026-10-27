@@ -74,6 +74,21 @@ describe('selected month outlook', () => {
       homeLoan: 0n, personalLoan: 0n, creditCards: 0n, chits: 0n,
     })
   })
+  it('projects recurring income monthly through its inclusive end date and offsets net outflow', () => {
+    const loaded = data()
+    loaded.transactions.push(exampleTransaction({
+      id: 'rent', type: 'income', category: 'Rent', amount_paise: 2500000,
+      transaction_date: '2026-10-31', recurrence_end_date: '2027-02-27',
+    }))
+    loaded.transactions.push(exampleTransaction({
+      id: 'salary', type: 'income', category: 'Salary', amount_paise: 9000000, transaction_date: '2026-11-05',
+    }))
+    expect(selectedMonthOutlook(loaded, '2026-10', '2026-10-25').inflow).toBe(2500000n)
+    const november = selectedMonthOutlook(loaded, '2026-11', '2026-10-25')
+    expect(november.inflow).toBe(2500000n)
+    expect(november.netOutflow).toBe(november.totalOutflow - 2500000n)
+    expect(selectedMonthOutlook(loaded, '2027-02', '2026-10-25').inflow).toBe(0n)
+  })
   it('does not count a skipped fund as pending this month but keeps future SIP plans', () => {
     const loaded = data()
     loaded.transactions = loaded.transactions.filter((transaction) => !transaction.equity_contribution_id)

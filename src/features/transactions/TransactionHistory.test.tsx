@@ -72,12 +72,29 @@ describe('transaction history rows', () => {
 
     const row = screen.getByRole('listitem')
     const value = row.querySelector('.transaction-value')
-    expect(row.querySelector('.transaction-details p')).toHaveTextContent(transaction.category)
-    expect(row.querySelector('.transaction-details p')).toHaveTextContent(/·/)
+    expect(row.querySelector('.transaction-details h3')).toHaveTextContent(transaction.category)
+    expect(row.querySelector('.transaction-details p')).toHaveTextContent(transaction.description)
+    expect(row.querySelector('.transaction-details p')).toHaveTextContent('25 Oct 2026')
     expect(value?.querySelectorAll('span')).toHaveLength(0)
     expect(value?.querySelector('strong')).toHaveClass(transaction.type)
     expect(value?.querySelector('strong')).toHaveTextContent(
       transaction.type === 'income' ? '+₹125.50' : transaction.type === 'expense' ? '-₹125.50' : '₹125.50',
     )
+  })
+
+  it('hides edit and delete controls for income but keeps them for expenses', () => {
+    const income = exampleTransaction({ id: 'income', type: 'income', category: 'Rent', description: 'Monthly rent' })
+    const expense = exampleTransaction({ id: 'expense', type: 'expense', category: 'Food & groceries', description: 'Groceries' })
+    render(<TransactionHistory
+      transactions={[income, expense]} totalCount={2}
+      filters={{ startMonth: '', endMonth: '', type: '', category: '' }}
+      categories={['Rent', 'Food & groceries']} disabled={false}
+      onFilter={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onAdd={vi.fn()}
+    />)
+
+    const incomeRow = screen.getByRole('heading', { name: 'Rent' }).closest('li')!
+    const expenseRow = screen.getByRole('heading', { name: 'Food & groceries' }).closest('li')!
+    expect(incomeRow.querySelector('.transaction-actions')).toBeNull()
+    expect(expenseRow.querySelector('.transaction-actions')).not.toBeNull()
   })
 })

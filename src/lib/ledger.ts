@@ -2,7 +2,7 @@ import type { Transaction, TransactionFilters, TransactionInput } from '../types
 
 export const suggestedCategories = [
   'Food & groceries', 'Transport', 'Shopping', 'Bills & utilities',
-  'Health', 'Leisure', 'Salary', 'Freelance', 'Other',
+  'Health', 'Leisure', 'Salary', 'Freelance', 'Rent', 'Family transaction', 'Other',
 ]
 
 export function todayLocal(date = new Date()): string {
@@ -33,6 +33,13 @@ export function validateInput(input: TransactionInput & { card_payment_id?: stri
   }
   if (!isValidDate(input.transaction_date)) {
     throw new Error('Enter a valid transaction date (years 1000 to 9999).')
+  }
+  if (input.recurrence_end_date !== undefined && input.type !== 'income') {
+    throw new Error('Monthly recurrence is only available for income transactions.')
+  }
+  if (input.recurrence_end_date !== undefined
+    && (!isValidDate(input.recurrence_end_date) || input.recurrence_end_date < input.transaction_date)) {
+    throw new Error('A monthly recurrence end date must be valid and on or after the income date.')
   }
   return { ...input, description, category }
 }

@@ -27,7 +27,25 @@ export interface OutlookData {
 
 export interface SelectedMonthOutlook extends MonthlyOutlookRow {
   sip: bigint
+  inflow: bigint
+  netOutflow: bigint
   unpaid: Record<'homeLoan' | 'personalLoan' | 'insurance' | 'creditCards' | 'chits' | 'sip' | 'p2p', bigint>
+}
+
+function occurrenceDate(anchorDate: string, month: string): string {
+  const [year, monthNumber] = month.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+  const day = Math.min(Number(anchorDate.slice(8)), lastDay)
+  return `${month}-${String(day).padStart(2, '0')}`
+}
+
+function recurringIncomeForMonth(transactions: Transaction[], month: string, currentMonth: string): bigint {
+  if (month < currentMonth) return 0n
+  return transactions.filter((transaction) => transaction.type === 'income'
+    && transaction.recurrence_end_date
+    && transaction.transaction_date.slice(0, 7) <= month
+    && occurrenceDate(transaction.transaction_date, month) <= transaction.recurrence_end_date)
+    .reduce((total, transaction) => total + BigInt(transaction.amount_paise), 0n)
 }
 
 export function monthlyOutlookTrends(data: OutlookData, month: string, today = todayLocal()): SelectedMonthOutlook[] {
@@ -102,6 +120,8 @@ export function selectedMonthOutlook(data: OutlookData, month: string, today = t
   }
   const expenses = values.homeLoan + values.personalLoan + values.insurance + values.regularExpenses + values.creditCards
   const investments = values.sip + values.chits + values.p2p
+  const inflow = recurringIncomeForMonth(data.transactions, month, current)
+  const totalOutflow = expenses + investments
   const remaining = (key: keyof SelectedMonthOutlook['unpaid']) =>
     month >= current && values[key] > actual[key] ? values[key] - actual[key] : 0n
   const unpaid = {
@@ -109,5 +129,5 @@ export function selectedMonthOutlook(data: OutlookData, month: string, today = t
     insurance: remaining('insurance'), creditCards: remaining('creditCards'),
     chits: remaining('chits'), sip: remaining('sip'), p2p: remaining('p2p'),
   }
-  return { month, ...values, unpaid, expenses, investments, totalOutflow: expenses + investments }
+  return { month, ...values, unpaid, expenses, investments, inflow, totalOutflow, netOutflow: totalOutflow - inflow }
 }

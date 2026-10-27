@@ -32,7 +32,7 @@
 .chit-total-section > .chit-section-actions { grid-column: 2; grid-row: 1; align-self: start; align-items: center; justify-self: stretch; justify-content: flex-end; }
 .chit-empty-state { grid-column: 1 / -1; grid-row: 2; margin: 0; }
 .chit-total-card .chit-total-note { margin: 0; color: #56665c; font-size: .78rem; }
-.chit-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; padding-bottom: 24px; }
+.chit-tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; padding-bottom: 12px; }
 .chit-record-tile .record-tile-metadata { gap: 3px 8px; }
 .chit-record-tile .record-tile-amount { grid-template-columns: minmax(0, 1fr) auto; }
 .chit-record-tile .record-tile-amount > span { white-space: nowrap; }

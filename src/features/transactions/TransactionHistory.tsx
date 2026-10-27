@@ -117,15 +117,18 @@ export function TransactionHistory({
                 {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '↗'}
               </div>
               <div className="transaction-details">
-                <h3>{transaction.description}</h3>
-                <p>{transaction.category} <span aria-hidden="true">&middot;</span> {formatDate(transaction.transaction_date)}</p>
+                <h3>{transaction.category}</h3>
+                <p>{transaction.description !== transaction.category && <>{transaction.description} <span aria-hidden="true">&middot;</span>{' '}</>}
+                  {formatDate(transaction.transaction_date)}
+                  {transaction.recurrence_end_date && <> <span aria-hidden="true">&middot;</span>{' '}
+                    Monthly through {formatDate(transaction.recurrence_end_date)}</>}</p>
               </div>
               <div className="transaction-value">
                 <strong className={transaction.type}>
                   {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}{formatMoney(transaction.amount_paise)}
                 </strong>
               </div>
-              {!transaction.card_payment_id && !transaction.equity_contribution_id && !transaction.loan_id
+              {transaction.type !== 'income' && !transaction.card_payment_id && !transaction.equity_contribution_id && !transaction.loan_id
                 && !transaction.chit_id && !transaction.insurance_policy_id && !transaction.home_loan_id
                 && <div className="transaction-actions">
                 <button className="text-button" disabled={disabled} aria-label={`Edit ${transaction.description}`} onClick={() => onEdit(transaction)}>Edit</button>

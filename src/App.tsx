@@ -29,6 +29,7 @@ interface AppProps {
 function App({ auth, account, syncControls }: AppProps) {
   const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance' | 'admin'>('outlook')
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [ledgerRevision, setLedgerRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [storageError, setStorageError] = useState('')
   const [notice, setNotice] = useState('')
@@ -52,7 +53,10 @@ function App({ auth, account, syncControls }: AppProps) {
   useOutsideDismiss(deleteDialog, () => setPendingDelete(null), busy)
 
   const load = useCallback(() => equitySipRepository.list().then(() => ledgerRepository.list())
-    .then(setTransactions, (reason: unknown) => {
+    .then((records) => {
+      setTransactions(records)
+      setLedgerRevision((revision) => revision + 1)
+    }, (reason: unknown) => {
       setStorageError(`Could not load your ledger. ${errorMessage(reason)} Your saved data has not been cleared.`)
     })
     .finally(() => {
@@ -125,6 +129,7 @@ function App({ auth, account, syncControls }: AppProps) {
       ? await ledgerRepository.update(editor, input)
       : await ledgerRepository.add(input)
     setTransactions((current) => [...current.filter((item) => item.id !== saved.id), saved])
+    setLedgerRevision((revision) => revision + 1)
     setNotice('Transaction saved to this browser.')
     setEditor(null)
   }
@@ -136,6 +141,7 @@ function App({ auth, account, syncControls }: AppProps) {
     try {
       await ledgerRepository.remove(pendingDelete)
       setTransactions((current) => current.filter((item) => item.id !== pendingDelete.id))
+      setLedgerRevision((revision) => revision + 1)
       setNotice('Transaction deleted from this browser.')
       setPendingDelete(null)
     } catch (reason) {
@@ -241,7 +247,8 @@ function App({ auth, account, syncControls }: AppProps) {
             : visibleWorkspace === 'home' ? <HomeLoanWorkspace onTransactionsChanged={load} />
               : visibleWorkspace === 'chits' ? <ChitWorkspace onTransactionsChanged={load} />
               : visibleWorkspace === 'insurance' ? <InsuranceWorkspace onTransactionsChanged={load} />
-              : visibleWorkspace === 'outlook' ? <MonthlyOutlook /> : <>
+              : visibleWorkspace === 'outlook' ? <MonthlyOutlook revision={ledgerRevision}
+                onEditRecurringIncome={(transaction) => { setNotice(''); setEditor(transaction) }} /> : <>
         {storageError && <div className="error" role="alert">{storageError} <button className="text-button" onClick={reload}>Retry loading</button></div>}
         {notice && <p className="notice" role="status">{notice}</p>}
         {loading ? <p className="loading" role="status">Opening your local ledger...</p> : !storageError && (

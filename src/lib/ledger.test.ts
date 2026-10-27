@@ -28,6 +28,15 @@ describe('validation and local dates', () => {
     expect(() => validateInput({ ...exampleInput, amount_paise: 0 })).toThrow('linked credit-card payment')
   })
 
+  it('allows monthly recurrence only for income with a valid end date on or after the start', () => {
+    expect(validateInput({ ...exampleInput, type: 'income', recurrence_end_date: '2027-10-25' }))
+      .toMatchObject({ recurrence_end_date: '2027-10-25' })
+    expect(() => validateInput({ ...exampleInput, type: 'expense', recurrence_end_date: '2027-10-25' }))
+      .toThrow('only available for income')
+    expect(() => validateInput({ ...exampleInput, type: 'income', recurrence_end_date: '2026-09-30' })).toThrow('on or after')
+    expect(() => validateInput({ ...exampleInput, type: 'income', recurrence_end_date: '2026-02-30' })).toThrow('valid')
+  })
+
   it.each(['2026-02-29', '2026-13-01', '2026-00-01', '2026-04-31', '2026-1-01', '', '0999-01-01'])(
     'rejects invalid date %s', (date) => expect(isValidDate(date)).toBe(false),
   )

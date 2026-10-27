@@ -6,6 +6,7 @@ export interface TransactionInput {
   description: string
   category: string
   transaction_date: string
+  recurrence_end_date?: string
 }
 
 export interface Transaction extends TransactionInput {
