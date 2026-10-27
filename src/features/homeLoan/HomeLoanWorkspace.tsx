@@ -7,7 +7,7 @@ import { errorMessage } from '../../lib/errors'
 import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
 import { loanAnniversary, parseRate } from '../../lib/loans'
-import { amountForInput, formatCompactRupees, formatMoney, parseAmount } from '../../lib/money'
+import { amountForInput, formatCompactRupees, formatLoanMoney, formatMoney, parseAmount } from '../../lib/money'
 import { AmountInput } from '../../components/AmountInput'
 import { LoanDialog } from '../loans/LoanForms'
 import '../loans/loans.css'
@@ -121,6 +121,10 @@ function HomeLoanForm({ loan, editor, busy, error, onSave, onError, loanLabel }:
   </form>
 }
 
+function formatScheduleMoney(amountPaise: number, kind: HomeLoan['id']) {
+  return kind === 'personal' ? formatLoanMoney(amountPaise) : formatMoney(amountPaise)
+}
+
 export function HomeLoanWorkspace({ onTransactionsChanged }: { onTransactionsChanged: () => void }) {
   const [kind, setKind] = useState<'primary' | 'personal'>('primary')
   return <section aria-label="Loans">
@@ -205,6 +209,12 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
   }
 
   const plan = loan ? calculateHomeLoan(loan, today) : null
+  const finalEmi = loan && plan
+    ? [...loan.resets].filter((reset) => reset.date <= plan.payoff_date && reset.emi_paise !== undefined)
+      .sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.emi_paise ?? loan.emi_paise
+    : 0
+  const finalPaymentMayBeSmaller = !!plan && plan.rows.at(-1)?.kind === 'emi'
+    && plan.rows.at(-1)!.amount_paise < finalEmi
   const graphPoints = loan && plan ? [
     { date: loan.balance_date, balance_paise: loan.outstanding_paise },
     ...plan.rows,
@@ -242,9 +252,14 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
           <button className="secondary" onClick={() => open({ kind: 'reset' })}>Update interest rate</button>
         </div>
         <section className="summary-grid equity-summary-grid" aria-label={`${kind === 'personal' ? 'Personal' : 'Home'} loan summary`}>
-          <article className="summary-card"><p>Outstanding principal</p><strong>{formatCompactRupees(plan.outstanding_paise)}</strong><span>Estimated as of {formatDate(today)}</span></article>
-          <article className="summary-card"><p>Monthly EMI</p><strong>{formatCompactRupees(plan.current_emi_paise)}</strong><span>Current rate: {plan.current_rate_bps / 100}% p.a.</span></article>
-          <article className="summary-card"><p>Estimated payoff</p><strong>{formatDate(plan.payoff_date)}</strong><span>{plan.remaining_emis} EMIs remaining; final payment may be smaller</span></article>
+          <article className="summary-card"><p>Outstanding principal</p><strong>{kind === 'personal'
+            ? formatLoanMoney(plan.outstanding_paise) : formatCompactRupees(plan.outstanding_paise)}</strong>
+            <span>Estimated as of {formatDate(today)}</span></article>
+          <article className="summary-card"><p>Monthly EMI</p><strong>{kind === 'personal'
+            ? formatLoanMoney(plan.current_emi_paise) : formatCompactRupees(plan.current_emi_paise)}</strong>
+            <span>Current rate: {plan.current_rate_bps / 100}% p.a.</span></article>
+          <article className="summary-card"><p>Estimated payoff</p><strong>{formatDate(plan.payoff_date)}</strong>
+            <span>{plan.remaining_emis} EMIs remaining{finalPaymentMayBeSmaller ? '; final payment may be smaller' : ''}</span></article>
           <article className="summary-card"><p>Remaining interest</p><strong>{formatCompactRupees(plan.future_interest_paise)}</strong><span>Tracked paid outflow: {formatCompactRupees(plan.paid_paise)}</span></article>
         </section>
         <p className="form-note">Past scheduled EMIs are assumed paid and posted as expenses, not bank-confirmed payments.
@@ -255,7 +270,8 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
         <div className="home-chart">
           <svg viewBox="0 0 600 220" role="img" aria-label={`${kind === 'personal' ? 'Personal' : 'Home'} loan outstanding balance until payoff`}>
             <line x1="35" y1="175" x2="565" y2="175" />
-            <text x="35" y="18">{formatCompactRupees(loan.outstanding_paise)}</text>
+            <text x="35" y="18">{kind === 'personal'
+              ? formatLoanMoney(loan.outstanding_paise) : formatCompactRupees(loan.outstanding_paise)}</text>
             <text x="565" y="165" textAnchor="end">{formatCompactRupees(0)}</text>
             <path d={graphPath} />
             {today < plan.payoff_date && <line className="home-today" x1={xFor(today)} y1="25" x2={xFor(today)} y2="175"><title>Today</title></line>}
@@ -263,7 +279,8 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
             <text x="565" y="205" textAnchor="end">{formatDate(plan.payoff_date)}</text>
           </svg>
         </div>
-        <p className="form-note">Monthly reducing balance: annual rate / 12, interest rounded to paise.
+        <p className="form-note">Monthly reducing balance: annual rate / 12, interest rounded to {kind === 'personal' ? 'whole rupees' : 'paise'}.
+          {kind === 'personal' && ' Final rounding residue up to ₹1 is settled in the final EMI.'}{' '}
           First EMI includes one full monthly charge. Part payments reduce principal before that month's EMI;
           same-day rate resets apply first. No daily proration, fees, penalties, or bank reconciliation.
           EMI stays unchanged unless a revised EMI is explicitly entered. Estimates may differ from your bank.</p>
@@ -275,8 +292,9 @@ function LoanWorkspace({ kind, onTransactionsChanged }: {
             </tr></thead><tbody>{plan.rows.map((row) => <tr key={row.id}>
               <th scope="row">{formatDate(row.date)}</th><td>{row.kind === 'emi' ? 'EMI' : 'Part payment'}</td>
               <td>{row.kind === 'part' ? 'Recorded' : row.date <= today ? 'Assumed paid' : 'Projected'}</td>
-              <td>{row.annual_rate_bps / 100}%</td><td>{formatMoney(row.amount_paise)}</td>
-              <td>{formatMoney(row.principal_paise)}</td><td>{formatMoney(row.interest_paise)}</td><td>{formatMoney(row.balance_paise)}</td>
+              <td>{row.annual_rate_bps / 100}%</td><td>{formatScheduleMoney(row.amount_paise, kind)}</td>
+              <td>{formatScheduleMoney(row.principal_paise, kind)}</td><td>{formatScheduleMoney(row.interest_paise, kind)}</td>
+              <td>{formatScheduleMoney(row.balance_paise, kind)}</td>
             </tr>)}</tbody></table>
           </div>
         </details>

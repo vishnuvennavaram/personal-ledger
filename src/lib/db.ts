@@ -1030,7 +1030,7 @@ export function createHomeLoanRepository(databaseName = DATABASE_NAME, id: HomeL
     },
     async save(input: HomeLoanInput, original?: HomeLoan, today = todayLocal()): Promise<HomeLoan> {
       const validated = validateHomeLoan(input, today)
-      calculateHomeLoan(validated, today)
+      calculateHomeLoan({ ...validated, id } as HomeLoan, today)
       const db = await connect(databaseName)
       try {
         return await withQueuedWrite(db, ['homeLoans', 'transactions'], async (tx) => {

@@ -63,6 +63,7 @@ export function validateHomeLoan(input: HomeLoanInput, today = todayLocal()): Ho
 }
 
 export function calculateHomeLoan(input: HomeLoanInput, today = todayLocal()) {
+  const personalLoan = 'id' in input && input.id === 'personal'
   const loan = validateHomeLoan(input, today)
   const resets = [...loan.resets].sort((a, b) => a.date.localeCompare(b.date))
   const parts = [...loan.part_payments].sort((a, b) => a.date.localeCompare(b.date))
@@ -98,12 +99,19 @@ export function calculateHomeLoan(input: HomeLoanInput, today = todayLocal()) {
     }
     if (balance === 0n) break
     applyResets(date)
-    const interest = (balance * BigInt(rate) + 60000n) / 120000n
+    const preciseInterest = (balance * BigInt(rate) + 60000n) / 120000n
+    let interest = personalLoan ? ((preciseInterest + 50n) / 100n) * 100n : preciseInterest
     const payment = BigInt(emi) < balance + interest ? BigInt(emi) : balance + interest
     if (payment <= interest) {
       throw new Error(`EMI on ${date} does not cover monthly interest. Increase the EMI or correct the rate.`)
     }
-    const principal = payment - interest
+    let principal = payment - interest
+    const roundingBalance = balance - principal
+    if (personalLoan && payment === BigInt(emi) && balance <= payment
+      && roundingBalance > 0n && roundingBalance <= 100n) {
+      principal = balance
+      interest = payment - principal
+    }
     balance -= principal
     rows.push({
       id: `emi:${date}`, kind: 'emi', date, amount_paise: Number(payment),

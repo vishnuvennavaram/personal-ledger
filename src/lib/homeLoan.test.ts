@@ -5,6 +5,27 @@ import { calculateMonthlyOutlook } from './equitySip'
 import { exampleTransaction } from '../test/fixtures'
 
 describe('home-loan amortization', () => {
+  it('matches the personal bank schedule payoff after whole-rupee interest rounding', () => {
+    const input = {
+      ...homeLoanInput({
+        name: 'HDFC personal loan', outstanding_paise: 17903100, balance_date: '2026-10-07',
+        annual_rate_bps: 1105, emi_paise: 2331600, first_emi_date: '2026-11-07',
+      }),
+      id: 'personal' as const,
+    }
+    const plan = calculateHomeLoan(input, '2026-10-27')
+    expect(plan.rows).toHaveLength(8)
+    expect(plan.payoff_date).toBe('2027-06-07')
+    expect(plan.total_interest_paise).toBe(749700n)
+    expect(plan.rows[0]).toMatchObject({
+      date: '2026-11-07', amount_paise: 2331600, principal_paise: 2166700,
+      interest_paise: 164900, balance_paise: 15736400,
+    })
+    expect(plan.rows.at(-1)).toMatchObject({
+      date: '2027-06-07', amount_paise: 2331600, balance_paise: 0,
+    })
+  })
+
   it('uses monthly reducing balance and stops at a smaller final EMI', () => {
     const input = homeLoanInput()
     const plan = calculateHomeLoan(input, '2026-03-01')

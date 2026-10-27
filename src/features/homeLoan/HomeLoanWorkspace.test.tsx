@@ -39,6 +39,24 @@ describe('Home Loan workspace', () => {
     }
   })
 
+  it('shows the full personal-loan principal in the summary and balance chart', async () => {
+    await personalLoanRepository.save(homeLoanInput({
+      name: 'HDFC personal loan', outstanding_paise: 17903100, balance_date: '2026-10-07',
+      annual_rate_bps: 1105, emi_paise: 2331600, first_emi_date: '2026-11-07',
+    }))
+    render(<App />)
+    const user = await openHomeLoan()
+    await user.click(screen.getByRole('button', { name: 'Personal loan' }))
+    const summary = await screen.findByRole('region', { name: 'Personal loan summary' })
+    expect(summary).toHaveTextContent('₹1,79,031')
+    expect(summary).toHaveTextContent('₹23,316')
+    const chart = screen.getByRole('img', { name: 'Personal loan outstanding balance until payoff' })
+    expect(chart).toHaveTextContent('₹1,79,031')
+    expect(chart).toHaveTextContent('7 Jun 2027')
+    expect(summary).toHaveTextContent('8 EMIs remaining')
+    expect(summary).not.toHaveTextContent('final payment may be smaller')
+  })
+
   it('adds a separate personal loan with its own schedule and removes it without affecting the home loan', async () => {
     const home = await homeLoanRepository.save(homeLoanInput())
     render(<App />)
