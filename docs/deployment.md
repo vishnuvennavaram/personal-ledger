@@ -2,7 +2,8 @@
 
 ## Current state
 
-The private repository is connected to Pages at
+The repository is hosted at <https://github.com/vishnuvennavaram/personal-ledger>.
+The existing Pages site is
 <https://personal-ledger-883.pages.dev>. The production login and local **Erase**
 control are live. Verify each latest Pages build before treating new changes as
 live. Do not upload exports, secrets or real ledger data. A private repository does not make the deployed site or JavaScript
@@ -61,7 +62,11 @@ reload after updates.
 ## Updates and rollback
 
 Approved pushes to `main` trigger production builds. Check build status before
-calling a change live; use branch previews first. Roll back through the Pages
+calling a change live; use branch previews first. After a repository transfer,
+grant the Cloudflare GitHub App access under the new owner and reconnect the
+repository in the existing Pages project's **Settings > Build > Git repository**.
+Keep the same Pages project and URL to preserve access to existing browser data.
+Roll back through the Pages
 deployment controls, then verify the site online and after reopening. A rollback
 changes code, not stored data. Close old tabs before database upgrades: IndexedDB
 v15 cannot be opened by older builds. Never clear browser data as a rollback
