@@ -129,9 +129,10 @@ export function TransactionHistory({
                 </strong>
               </div>
               {transaction.type !== 'income' && !transaction.card_payment_id && !transaction.equity_contribution_id && !transaction.loan_id
-                && !transaction.chit_id && !transaction.insurance_policy_id && !transaction.home_loan_id
+                && !transaction.home_loan_id
                 && <div className="transaction-actions">
-                <button className="text-button" disabled={disabled} aria-label={`Edit ${transaction.description}`} onClick={() => onEdit(transaction)}>Edit</button>
+                {!transaction.chit_id && !transaction.insurance_policy_id
+                  && <button className="text-button" disabled={disabled} aria-label={`Edit ${transaction.description}`} onClick={() => onEdit(transaction)}>Edit</button>}
                 <button className="text-button danger" disabled={disabled} aria-label={`Delete ${transaction.description}`} onClick={() => onDelete(transaction)}>Delete</button>
                 </div>}
             </li>

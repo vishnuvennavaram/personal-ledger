@@ -273,7 +273,9 @@ function App({ auth, account, syncControls }: AppProps) {
         onCancel={(event) => { event.preventDefault(); if (!busy) setPendingDelete(null) }}>
         <h2 id="delete-title">Delete this transaction?</h2>
         <p className="delete-description">{pendingDelete?.description}</p>
-        <p>This permanently removes the record from this browser. There is no undo or cloud backup yet.</p>
+        {pendingDelete?.chit_id ? <p>This removes the installment payment and marks its month unpaid in Chits. Later payments remain recorded.</p>
+          : pendingDelete?.insurance_policy_id ? <p>This removes the premium payment and marks its renewal unpaid in Insurance.</p>
+            : <p>This permanently removes the record from this browser. There is no undo.</p>}
         {deleteError && <p className="error" role="alert">{deleteError}</p>}
         <div className="dialog-actions">
           <button className="secondary" disabled={busy} onClick={() => setPendingDelete(null)}>Keep transaction</button>

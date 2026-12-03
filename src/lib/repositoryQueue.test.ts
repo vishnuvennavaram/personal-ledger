@@ -194,6 +194,7 @@ describe('repository saves and automatic local queue', () => {
   })
 
   it('queues insurance premium edits and removed linked expenses atomically', async () => {
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
     const insurance = createInsuranceRepository(name)
     const saved = await insurance.save(insuranceInput())
     const paid = await insurance.save({
@@ -204,8 +205,30 @@ describe('repository saves and automatic local queue', () => {
       ...paid, payments: paid.payments.map((payment) => ({ ...payment, amount_paise: 1500000 })),
     }, paid)
     expect((await lastWrite()).changes[1].data?.amount_paise).toBe(1500000)
-    await insurance.save({ ...edited, payments: [] }, edited)
-    expect((await lastWrite()).changes[1]).toMatchObject({ collection: 'transactions', deleted: true, data: null })
+    const expense = (await ledger.list()).find((entry) => entry.insurance_payment_id === 'premium')!
+    await ledger.remove(expense)
+    expect((await lastWrite()).changes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ collection: 'insurancePolicies', record_id: saved.id, data: expect.objectContaining({ payments: [] }) }),
+      { collection: 'transactions', record_id: expense.id, data: null, deleted: true },
+    ]))
+    expect(edited.payments).toHaveLength(1)
+  })
+
+  it('queues a reversed chit installment and its updated chit together', async () => {
+    const chits = createChitRepository(name)
+    const chit = await chits.save(chitInput())
+    const august = await chits.pay(chit, '2026-08', 1000000)
+    await chits.pay(august, '2026-09', 1000000)
+    const expense = (await ledger.list()).find((entry) => entry.transaction_date === '2026-08-01')!
+    await ledger.remove(expense)
+    expect((await lastWrite()).changes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ collection: 'chits', record_id: chit.id, data: expect.objectContaining({ reversed_months: ['2026-08'] }) }),
+      { collection: 'transactions', record_id: expense.id, data: null, deleted: true },
+    ]))
+    const backup = JSON.parse(await (await createBackupRepository(name).export()).text())
+    await createBackupRepository(target).restore(backup)
+    expect((await createChitRepository(target).list())[0].reversed_months).toEqual(['2026-08'])
+    expect(await createLedgerRepository(target).list()).toHaveLength(1)
   })
 
   it('queues full restore additions together, skips identical retries, and preserves queue separation', async () => {

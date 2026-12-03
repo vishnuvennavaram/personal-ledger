@@ -13,6 +13,7 @@ export interface Chit extends ChitInput {
   id: string
   posted_through: string
   payment_tracking?: 'explicit'
+  reversed_months?: string[]
   created_at: string
   updated_at: string
 }

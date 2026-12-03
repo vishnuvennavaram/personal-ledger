@@ -10,7 +10,7 @@ const repository = createInsuranceRepository(name)
 const ledger = createLedgerRepository(name)
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+  vi.setSystemTime(new Date('2026-11-25T12:00:00Z'))
   await deleteDB(name)
 })
 afterEach(async () => {
@@ -38,7 +38,6 @@ describe('insurance storage and manually linked expenses', () => {
     })
     expect(calculateSummary([expense], '2026-10').expenses).toBe(1400001n)
     await expect(ledger.update(expense, exampleInput)).rejects.toThrow('Insurance')
-    await expect(ledger.remove(expense)).rejects.toThrow('Insurance')
     const edited = await repository.save({
       ...paid, payments: [{ ...premium, amount_paise: 1500000, payment_date: '2026-10-21' }],
     }, paid)
@@ -47,6 +46,47 @@ describe('insurance storage and manually linked expenses', () => {
     expect((await ledger.list()).find((entry) => entry.id === expense.id)).toMatchObject({ amount_paise: 1500000, description: 'Car renewal annual premium (2026-11-15)' })
     await repository.save({ ...repriced, payments: [] }, repriced)
     expect(await ledger.list()).toEqual([unrelated])
+  })
+
+  it('rejects new future renewals but allows changes to existing early payments', async () => {
+    const policy = await repository.save(insuranceInput({ first_due_date: '2027-01-15' }))
+    await expect(repository.save({
+      ...policy, payments: [{ ...premium, due_date: '2027-01-15' }],
+    }, policy)).rejects.toThrow('future renewal month')
+    expect(await repository.list()).toEqual([policy])
+
+    vi.setSystemTime(new Date('2027-01-01T12:00:00Z'))
+    const paid = await repository.save({ ...policy, payments: [{ ...premium, due_date: '2027-01-15' }] }, policy)
+    vi.setSystemTime(new Date('2026-11-25T12:00:00Z'))
+    const edited = await repository.save({ ...paid, name: 'Updated' }, paid)
+    expect(edited.payments).toHaveLength(1)
+  })
+
+  it('reverses an insurance payment and rejects stale deletions', async () => {
+    const policy = await repository.save(insuranceInput({ payments: [premium] }))
+    const expense = (await ledger.list())[0]
+    await ledger.remove(expense)
+    expect((await repository.list())[0].payments).toEqual([])
+    expect(await ledger.list()).toEqual([])
+    await expect(ledger.remove(expense)).rejects.toThrow('changed in another tab')
+    expect(policy.payments).toHaveLength(1)
+  })
+
+  it('rolls back a transaction reversal if the policy update fails', async () => {
+    const policy = await repository.save(insuranceInput({ payments: [premium] }))
+    const records = await ledger.list()
+    const put = IDBObjectStore.prototype.put
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+    ) {
+      const request = put.call(this, value, key)
+      if (this.name === 'insurancePolicies') this.transaction.abort()
+      return request
+    })
+    await expect(ledger.remove(records[0])).rejects.toThrow()
+    spy.mockRestore()
+    expect(await repository.list()).toEqual([policy])
+    expect(await ledger.list()).toEqual(records)
   })
 
   it('rejects stale and competing edits without overwriting the winner', async () => {

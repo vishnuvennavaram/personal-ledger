@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { InsuranceWorkspace } from './InsuranceWorkspace'
-import { DATABASE_NAME, insuranceRepository, ledgerRepository } from '../../lib/db'
+import { chitRepository, DATABASE_NAME, insuranceRepository, ledgerRepository } from '../../lib/db'
 import { insuranceInput } from '../../test/insuranceFixtures'
+import { chitInput } from '../../test/chitFixtures'
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -29,7 +30,7 @@ async function openPolicyEditor(name: string) {
 describe('Insurance workspace', () => {
   it('requires the annual deadline and uses a corrected deadline instead of the registration date', async () => {
     const user = userEvent.setup()
-    render(<InsuranceWorkspace onTransactionsChanged={() => {}} />)
+    const { rerender } = render(<InsuranceWorkspace onTransactionsChanged={() => {}} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled())
     await user.click(await screen.findByRole('button', { name: 'Add' }))
     await user.type(screen.getByLabelText('Policy name'), 'Dad Health insurance')
@@ -46,13 +47,15 @@ describe('Insurance workspace', () => {
     fireEvent.change(screen.getByLabelText('Next renewal date'), { target: { value: '2026-11-17' } })
     await user.click(screen.getByRole('button', { name: 'Save policy' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Pay premium for Dad Health insurance' })).toBeDisabled()
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
+    rerender(<InsuranceWorkspace onTransactionsChanged={() => {}} />)
     await user.click(screen.getByRole('button', { name: 'Pay premium for Dad Health insurance' }))
     expect(screen.getByLabelText('Next renewal date')).toHaveValue('2026-11-17')
-    expect(screen.getByLabelText('Actual payment date')).toHaveValue('2026-10-25')
+    expect(screen.getByLabelText('Actual payment date')).toHaveValue('2026-11-01')
     await user.click(screen.getByRole('button', { name: 'Save premium payment' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: 'Pay premium for Dad Health insurance' }))
-    expect(screen.getByLabelText('Next renewal date')).toHaveValue('2027-11-17')
+    expect(screen.getByRole('button', { name: 'Pay premium for Dad Health insurance' })).toBeDisabled()
   })
 
   it('allows an empty policy number and preserves an existing renewal end date when editing', async () => {
@@ -80,6 +83,7 @@ describe('Insurance workspace', () => {
   it('creates car insurance, projects annual expenses, records actual premiums and manages corrections', async () => {
     const user = userEvent.setup()
     render(<App />)
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
     await user.click(screen.getByRole('button', { name: 'Insurance' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled())
     await user.click(await screen.findByRole('button', { name: 'Add' }))
@@ -147,7 +151,8 @@ describe('Insurance workspace', () => {
     const expense = (await screen.findByRole('heading', { name: 'Insurance' })).closest('li')!
     expect(expense).toHaveTextContent('My car annual premium (2026-11-15)')
     expect(within(expense).queryByText(/Manage in/)).not.toBeInTheDocument()
-    expect(within(expense).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
+    expect(within(expense).getByRole('button', { name: /Delete/ })).toBeEnabled()
+    expect(within(expense).queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
     await user.selectOptions(await screen.findByLabelText('Outlook month'), '2026-11')
@@ -189,7 +194,7 @@ describe('Insurance workspace', () => {
     await user.click(await screen.findByRole('button', { name: 'Add' }))
     await user.type(screen.getByLabelText('Policy name'), 'Health')
     await user.type(screen.getByLabelText('Annual premium (INR)'), '20000')
-    fireEvent.change(screen.getByLabelText('Next renewal date'), { target: { value: '2026-11-17' } })
+    fireEvent.change(screen.getByLabelText('Next renewal date'), { target: { value: '2026-10-17' } })
     vi.spyOn(insuranceRepository, 'save').mockRejectedValueOnce(new Error('Storage quota exceeded'))
     await user.click(screen.getByRole('button', { name: 'Save policy' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage quota exceeded')
@@ -207,6 +212,7 @@ describe('Insurance workspace', () => {
   })
 
   it('rejects duplicate payments and future dates and explains overdue unrecorded renewals', async () => {
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
     const saved = await insuranceRepository.save(insuranceInput({ first_due_date: '2025-11-15', payments: [
       { id: 'paid', due_date: '2025-11-15', payment_date: '2026-01-01', amount_paise: 1400000 },
     ] }))
@@ -218,7 +224,7 @@ describe('Insurance workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Save premium payment' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('one full payment')
     fireEvent.change(screen.getByLabelText('Next renewal date'), { target: { value: '2026-11-15' } })
-    fireEvent.change(screen.getByLabelText('Actual payment date'), { target: { value: '2026-10-26' } })
+    fireEvent.change(screen.getByLabelText('Actual payment date'), { target: { value: '2026-11-02' } })
     await user.click(screen.getByRole('button', { name: 'Save premium payment' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('on or before today')
     expect((await insuranceRepository.list())[0]).toEqual(saved)
@@ -226,7 +232,19 @@ describe('Insurance workspace', () => {
     expect(screen.getByText('Car · Bike · Health · Term · LIC · NPS · Insurance')).toBeVisible()
   })
 
+  it('rejects selecting a future renewal even when the due date is entered manually', async () => {
+    await insuranceRepository.save(insuranceInput({ first_due_date: '2026-10-15' }))
+    const user = userEvent.setup()
+    render(<InsuranceWorkspace onTransactionsChanged={() => {}} />)
+    await user.click(await screen.findByRole('button', { name: 'Pay premium for Car insurance' }))
+    fireEvent.change(screen.getByLabelText('Next renewal date'), { target: { value: '2027-10-15' } })
+    await user.click(screen.getByRole('button', { name: 'Save premium payment' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('future renewal month')
+    expect((await insuranceRepository.list())[0].payments).toEqual([])
+  })
+
   it('deletes a selected policy and its linked expenses after confirmation', async () => {
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
     await insuranceRepository.save(insuranceInput({
       name: 'Remove me',
       first_due_date: '2026-11-15',
@@ -249,5 +267,40 @@ describe('Insurance workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(await insuranceRepository.list()).toEqual([])
     expect(await ledgerRepository.list()).toEqual([])
+  })
+
+  it('reverses insurance and chit payments from Transactions without removing later chit payments', async () => {
+    await insuranceRepository.save(insuranceInput({
+      first_due_date: '2026-10-15',
+      payments: [{ id: 'premium', due_date: '2026-10-15', payment_date: '2026-10-20', amount_paise: 1400000 }],
+    }))
+    const chit = await chitRepository.save(chitInput())
+    const august = await chitRepository.pay(chit, '2026-08', 1000000)
+    await chitRepository.pay(august, '2026-09', 900000)
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Transactions' }))
+    const insuranceDelete = await screen.findByRole('button', { name: /Delete Car insurance annual premium/ })
+    await user.click(insuranceDelete)
+    expect(screen.getByRole('dialog', { name: 'Delete this transaction?' })).toHaveTextContent('marks its renewal unpaid')
+    await user.click(screen.getByRole('button', { name: 'Keep transaction' }))
+    expect((await insuranceRepository.list())[0].payments).toHaveLength(1)
+    await user.click(insuranceDelete)
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Delete Car insurance annual premium/ })).not.toBeInTheDocument())
+    expect((await insuranceRepository.list())[0].payments).toEqual([])
+    const chitDeletes = screen.getAllByRole('button', { name: 'Delete Family chit installment payment' })
+    const augustRow = chitDeletes.map((button) => button.closest('li')!)
+      .find((row) => row.textContent?.includes('1 Aug 2026'))!
+    await user.click(within(augustRow).getByRole('button', { name: /Delete/ }))
+    expect(screen.getByRole('dialog', { name: 'Delete this transaction?' })).toHaveTextContent('Later payments remain recorded')
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    await waitFor(async () => expect((await chitRepository.list())[0].reversed_months).toEqual(['2026-08']))
+    await user.click(screen.getByRole('button', { name: 'Chits' }))
+    const card = await screen.findByRole('article', { name: 'Family chit' })
+    expect(card).toHaveTextContent('1 / 5')
+    expect(card).toHaveTextContent('Aug-26')
+    await user.click(screen.getByRole('button', { name: 'Insurance' }))
+    expect(await screen.findByRole('button', { name: 'Pay premium for Car insurance' })).toBeEnabled()
   })
 })

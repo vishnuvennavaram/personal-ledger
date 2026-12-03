@@ -79,7 +79,6 @@ describe('chit persistence and investment lifecycle', () => {
     await expect(repository.save({
       ...corrected, overrides: [{ month: '2026-09', amount_paise: 0 }],
     }, corrected)).rejects.toThrow('confirmed payment must keep a positive')
-    await expect(ledger.remove(records[0])).rejects.toThrow('Chits')
     await expect(ledger.update(records[0], exampleInput)).rejects.toThrow('Chits')
     await expect(repository.save(corrected, paid)).rejects.toThrow('changed in another tab')
     const secondPaid = await repository.pay(corrected, '2026-10', 1000000)
@@ -89,6 +88,62 @@ describe('chit persistence and investment lifecycle', () => {
       overrides: [{ month: '2026-11', amount_paise: 1000000 }],
     }, secondPaid)).rejects.toThrow('shorter than the number of confirmed installments')
     expect(await ledger.list()).toEqual(beforeShortening)
+  })
+
+  it('reverses one installment without losing later payments and allows paying it again', async () => {
+    const saved = await repository.save(chitInput())
+    const august = await repository.pay(saved, '2026-08', 1000000)
+    const september = await repository.pay(august, '2026-09', 900000)
+    await repository.pay(september, '2026-10', 800000)
+    const records = await ledger.list()
+    const reversed = records.find((entry) => entry.transaction_date === '2026-09-01')!
+    await ledger.remove(reversed)
+    const [chit] = await repository.list()
+    expect(chit).toMatchObject({ posted_through: '2026-10', reversed_months: ['2026-09'] })
+    expect((await ledger.list()).map((entry) => entry.transaction_date).sort())
+      .toEqual(['2026-08-01', '2026-10-01'])
+    await expect(ledger.remove(reversed)).rejects.toThrow('changed in another tab')
+    await expect(repository.pay(chit, '2026-11', 1000000)).rejects.toThrow('next unpaid installment (2026-09)')
+    const repaid = await repository.pay(chit, '2026-09', 950000)
+    expect(repaid.posted_through).toBe('2026-10')
+    expect(repaid.reversed_months).toEqual([])
+    expect((await ledger.list()).find((entry) => entry.transaction_date === '2026-09-01')?.amount_paise).toBe(950000)
+  })
+
+  it('preserves a reversed installment when editing the schedule and trims reversed trailing months', async () => {
+    const saved = await repository.save(chitInput())
+    const august = await repository.pay(saved, '2026-08', 1000000)
+    await repository.pay(august, '2026-09', 900000)
+    const original = (await ledger.list()).find((entry) => entry.transaction_date === '2026-08-01')!
+    await ledger.remove(original)
+    const [reversed] = await repository.list()
+    const shifted = await repository.save({
+      ...reversed, start_month: '2026-09', end_month: '2027-01', overrides: [],
+    }, reversed)
+    expect(shifted).toMatchObject({ posted_through: '2026-10', reversed_months: ['2026-09'] })
+    const records = await ledger.list()
+    expect(records).toHaveLength(1)
+    expect(records[0].transaction_date).toBe('2026-10-01')
+    await ledger.remove(records[0])
+    expect((await repository.list())[0]).toMatchObject({ posted_through: '', reversed_months: [] })
+  })
+
+  it('rolls back a chit reversal if its updated record cannot be saved', async () => {
+    const chit = await repository.save(chitInput())
+    const paid = await repository.pay(chit, '2026-08', 1000000)
+    const records = await ledger.list()
+    const put = IDBObjectStore.prototype.put
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore, value: unknown, key?: IDBValidKey,
+    ) {
+      const request = put.call(this, value, key)
+      if (this.name === 'chits') this.transaction.abort()
+      return request
+    })
+    await expect(ledger.remove(records[0])).rejects.toThrow()
+    spy.mockRestore()
+    expect(await repository.list()).toEqual([paid])
+    expect(await ledger.list()).toEqual(records)
   })
 
   it('closes only after completion, deletes just this chit and its history, and posts exactly one total payout income', async () => {

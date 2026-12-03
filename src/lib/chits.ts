@@ -1,10 +1,14 @@
-import type { ChitInput } from '../types/chit'
+import type { Chit, ChitInput } from '../types/chit'
 import { isValidDate, todayLocal } from './ledger'
 import { amountForInput, parseAmount } from './money'
 
 export interface ChitScheduleRow {
   month: string
   amount_paise: number
+}
+
+export function isChitMonthPaid(chit: Chit, month: string): boolean {
+  return month <= chit.posted_through && !chit.reversed_months?.includes(month)
 }
 
 function monthIndex(month: string) {

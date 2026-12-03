@@ -25,7 +25,13 @@ First cloud sync starts automatically after login; Auto sync can be turned off.
   advance keeps its own date and earns interest from that date at the loan's
   shared rate; the loan list shows combined principal and details show each
   advance separately.
-- Manage linked transactions in their owning section to avoid duplicates.
+- Record linked payments in their owning section to avoid duplicates. Deleting
+  an Insurance or Chit fund transaction reverses that payment in its section;
+  other linked transactions are managed in their owning section.
+- Insurance payments can be recorded from the renewal month onward, including
+  overdue renewals. Previously recorded early payments remain available.
+- Update the app on all devices before syncing chit reversals; older builds do
+  not understand individually reversed installments.
 - SIP projections are estimates, not live market prices or actual XIRR.
 - The Backup control opens export options. CSV and print-to-PDF reports are
   unencrypted and not restorable; loan attachment contents are not included.

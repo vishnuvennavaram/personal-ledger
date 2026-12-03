@@ -62,6 +62,8 @@ function PaymentForm({ policy, payment, busy, onSave }: {
   policy: InsurancePolicy; payment?: InsurancePayment; busy: boolean; onSave: (input: InsuranceInput) => Promise<void>
 }) {
   const today = todayLocal()
+  const [year, month] = today.slice(0, 7).split('-').map(Number)
+  const lastCurrentMonth = `${today.slice(0, 7)}-${new Date(Date.UTC(year, month, 0)).getUTCDate()}`
   const initialDue = insuranceRenewals(policy, policy.first_due_date, policy.last_due_date ?? '9999-12-31')[0]?.date
     ?? policy.first_due_date
   const [due, setDue] = useState(payment?.due_date ?? initialDue)
@@ -82,14 +84,16 @@ function PaymentForm({ policy, payment, busy, onSave }: {
     <fieldset disabled={busy}>
       <p>{policy.name}</p>
       <label htmlFor="insurance-payment-due">Next renewal date</label>
-      <input id="insurance-payment-due" type="date" min={policy.first_due_date} max={policy.last_due_date ?? '9999-12-31'}
+      <input id="insurance-payment-due" type="date" min={policy.first_due_date}
+        max={payment && payment.due_date > lastCurrentMonth ? payment.due_date
+          : policy.last_due_date && policy.last_due_date < lastCurrentMonth ? policy.last_due_date : lastCurrentMonth}
         value={due} onChange={(event) => setDue(event.target.value)} />
       <label htmlFor="insurance-payment-date">Actual payment date</label>
       <input id="insurance-payment-date" type="date" min="1000-01-01" max={today} value={date} onChange={(event) => setDate(event.target.value)} />
       <label htmlFor="insurance-payment-amount">Premium paid (INR)</label>
       <AmountInput id="insurance-payment-amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
       <p className="form-note">One full payment per annual renewal, recorded as an Insurance expense on the actual payment date.
-        Early and late payments are supported. Do not also enter this premium in Transactions or Credit Cards.</p>
+        Payments can be recorded from the renewal month onward. Do not also enter this premium in Transactions or Credit Cards.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary full-width" type="submit">{busy ? 'Saving...' : 'Save premium payment'}</button>
     </fieldset>
@@ -194,7 +198,7 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
           return <RecordTile key={policy.id} className="insurance-record-tile" title={policy.name}
             amountLabel="Annual premium" amount={formatMoney(policy.annual_premium_paise)}
             actions={<>
-              <button className="primary record-pay-button" disabled={!next}
+              <button className="primary record-pay-button" disabled={!next || next.date.slice(0, 7) > todayLocal().slice(0, 7)}
                 aria-label={`Pay premium for ${policy.name}`} onClick={() => open({ kind: 'payment', policy })}>Pay</button>
             </>}
             metadata={<>
@@ -202,6 +206,8 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
             </>}
             details={<>
               <div className="record-tile-detail"><span>Next renewal</span><strong>{next ? formatDate(next.date) : 'No unpaid renewal'}</strong></div>
+              {next && next.date.slice(0, 7) > todayLocal().slice(0, 7)
+                && <p className="form-note">Payment opens in the renewal month.</p>}
               <div className="record-tile-detail"><span className="insurance-policy-number-label">Policy No
                 {policy.policy_number && <button className="text-button insurance-copy-button" aria-label={`Copy policy number for ${policy.name}`}
                   title="Copy policy number" onClick={() => void copyPolicyNumber(policy)}>

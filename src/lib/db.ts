@@ -21,7 +21,7 @@ import { isValidDate, todayLocal } from './ledger'
 import type { HomeLoan, HomeLoanInput } from '../types/homeLoan'
 import { calculateHomeLoan, validateHomeLoan } from './homeLoan'
 import type { Chit, ChitInput } from '../types/chit'
-import { chitNetPayout, chitSchedule, validateChit, validateChitClosure } from './chits'
+import { chitNetPayout, chitSchedule, isChitMonthPaid, validateChit, validateChitClosure } from './chits'
 import type { InsuranceInput, InsurancePolicy } from '../types/insurance'
 import { validateInsurance } from './insurance'
 import { getLedgerDatabaseName, isCurrentLedgerDatabaseName, userDatabaseName } from './storageScope'
@@ -323,7 +323,7 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
     async remove(original: Transaction): Promise<void> {
       const database = await connect(databaseName)
       try {
-        await withQueuedWrite(database, ['transactions'], async (transaction) => {
+        await withQueuedWrite(database, ['transactions', 'chits', 'insurancePolicies'], async (transaction) => {
           const store = transaction.objectStore('transactions')
           const current = await store.get(original.id)
           if (!current || current.updated_at !== original.updated_at) {
@@ -336,10 +336,40 @@ export function createLedgerRepository(databaseName = DATABASE_NAME) {
             throw new Error('Delete linked loan expenses from Loans.')
           }
           if (current.chit_id) {
-            throw new Error('Delete linked chit investments from Chits.')
+            const chits = await transaction.objectStore('chits').getAll()
+            for (const chit of chits) validateSavedChit(chit, todayLocal())
+            const chit = chits.find((item) => item.id === current.chit_id)
+            const month = current.transaction_date.slice(0, 7)
+            if (!chit || chit.payment_tracking !== 'explicit' || !isChitMonthPaid(chit, month)) {
+              throw new Error('The linked chit payment is invalid. Reload Chits before trying again.')
+            }
+            const reversed = new Set([...(chit.reversed_months ?? []), month])
+            const lastPaid = chitSchedule(chit).filter((entry) => isChitMonthPaid(chit, entry.month)
+              && entry.month !== month).at(-1)?.month ?? ''
+            const saved: Chit = {
+              ...chit, posted_through: lastPaid,
+              reversed_months: [...reversed].filter((entry) => entry <= lastPaid).sort(),
+              updated_at: new Date(Math.max(Date.now(), Date.parse(chit.updated_at) + 1)).toISOString(),
+            }
+            await reconcileChits(transaction, chits, chits.map((item) => item.id === chit.id ? saved : item))
+            return
           }
           if (current.insurance_policy_id) {
-            throw new Error('Delete linked premium payments from Insurance.')
+            const policies = await transaction.objectStore('insurancePolicies').getAll()
+            const records = await store.getAll()
+            policies.forEach(validateSavedInsurance)
+            verifyInsuranceExpenses(policies, records)
+            const policy = policies.find((item) => item.id === current.insurance_policy_id)
+            if (!policy || !current.insurance_payment_id
+              || !policy.payments.some((payment) => payment.id === current.insurance_payment_id)) {
+              throw new Error('The linked insurance payment is invalid. Reload Insurance before trying again.')
+            }
+            await transaction.objectStore('insurancePolicies').put({
+              ...policy, payments: policy.payments.filter((payment) => payment.id !== current.insurance_payment_id),
+              updated_at: new Date(Math.max(Date.now(), Date.parse(policy.updated_at) + 1)).toISOString(),
+            })
+            await store.delete(current.id)
+            return
           }
           if (current.equity_contribution_id) {
             throw new Error('Delete linked SIP contributions from SIP.')
@@ -1071,7 +1101,7 @@ export const personalLoanRepository = createHomeLoanRepository(DATABASE_NAME, 'p
 type ChitTransaction = QueuedTransaction
 
 function chitInvestments(chit: Chit) {
-  return chitSchedule(chit).filter((entry) => entry.month <= chit.posted_through && entry.amount_paise > 0)
+  return chitSchedule(chit).filter((entry) => isChitMonthPaid(chit, entry.month) && entry.amount_paise > 0)
     .map((entry) => ({
       id: `chit:${chit.id}:${entry.month}`, chit_id: chit.id, type: 'investment' as const,
       category: 'Chit fund', description: chit.payment_tracking === 'explicit'
@@ -1087,6 +1117,10 @@ function validateSavedChit(chit: Chit, today: string) {
     || (chit.payment_tracking !== undefined && chit.payment_tracking !== 'explicit')
     || (chit.payment_tracking === 'explicit' && chit.posted_through
       && (chit.posted_through < chit.start_month || chit.posted_through > chit.end_month))
+    || (chit.reversed_months !== undefined && (!Array.isArray(chit.reversed_months)
+      || chit.payment_tracking !== 'explicit' || new Set(chit.reversed_months).size !== chit.reversed_months.length
+      || chit.reversed_months.some((month) => typeof month !== 'string' || !isValidDate(`${month}-01`)
+        || month < chit.start_month || month > chit.posted_through)))
     || !Number.isFinite(Date.parse(chit.created_at)) || !Number.isFinite(Date.parse(chit.updated_at))) {
     throw new Error('Invalid saved chit. Do not clear browser data; recovery is needed.')
   }
@@ -1156,7 +1190,9 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           if (paidCount > validatedSchedule.length) {
             throw new Error('The chit schedule cannot be shorter than the number of confirmed installments.')
           }
-          if (validatedSchedule.slice(0, paidCount).some((entry) => entry.amount_paise <= 0)) {
+          const reversedIndexes = new Set(current ? chitSchedule(current)
+            .flatMap((entry, index) => current.reversed_months?.includes(entry.month) ? [index] : []) : [])
+          if (validatedSchedule.slice(0, paidCount).some((entry, index) => !reversedIndexes.has(index) && entry.amount_paise <= 0)) {
             throw new Error('A confirmed payment must keep a positive installment amount.')
           }
           const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
@@ -1164,6 +1200,7 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
             ...validated, id: current?.id ?? createId(),
             posted_through: paidCount ? validatedSchedule[paidCount - 1].month : '',
             payment_tracking: 'explicit',
+            ...(reversedIndexes.size ? { reversed_months: [...reversedIndexes].map((index) => validatedSchedule[index].month) } : {}),
             created_at: current?.created_at ?? timestamp, updated_at: timestamp,
           }
           await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
@@ -1187,7 +1224,7 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           if (current.payment_tracking !== 'explicit') {
             throw new Error('Reload Chits before recording a payment.')
           }
-          const nextInstallment = chitSchedule(current).find((entry) => entry.month > current.posted_through)
+          const nextInstallment = chitSchedule(current).find((entry) => !isChitMonthPaid(current, entry.month))
           if (!nextInstallment || nextInstallment.month !== month) {
             throw new Error(`Pay the next unpaid installment${nextInstallment ? ` (${nextInstallment.month})` : ''} before moving on.`)
           }
@@ -1200,7 +1237,8 @@ export function createChitRepository(databaseName = DATABASE_NAME) {
           const saved: Chit = {
             ...current,
             overrides: [...overrides].map(([entryMonth, amount_paise]) => ({ month: entryMonth, amount_paise })),
-            posted_through: month,
+            posted_through: month > current.posted_through ? month : current.posted_through,
+            reversed_months: (current.reversed_months ?? []).filter((entry) => entry !== month),
             updated_at: timestamp,
           }
           await reconcileChits(tx, all, [...all.filter((chit) => chit.id !== saved.id), saved])
@@ -1292,6 +1330,10 @@ export function createInsuranceRepository(databaseName = DATABASE_NAME) {
           const current = original ? policies.find((policy) => policy.id === original.id) : undefined
           if (original && (!current || current.updated_at !== original.updated_at)) {
             throw new Error('This policy changed in another tab. Cancel and reload Insurance.')
+          }
+          if (validated.payments.some((payment) => payment.due_date.slice(0, 7) > todayLocal().slice(0, 7)
+            && !current?.payments.some((existing) => existing.id === payment.id && existing.due_date === payment.due_date))) {
+            throw new Error('A future renewal month cannot be recorded as paid.')
           }
           const timestamp = new Date(Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString()
           const saved: InsurancePolicy = {
@@ -1506,6 +1548,7 @@ function validateBackupRecord(storeName: BackupStoreName, record: BackupRecord) 
         throw new Error('The backup contains an invalid chit posting month.')
       }
       requireTimestamps('created_at', 'updated_at')
+      validateDomain<Chit>((chit) => validateSavedChit(chit, todayLocal()))
       break
     case 'insurancePolicies':
       validateDomain<InsuranceInput>(validateInsurance)

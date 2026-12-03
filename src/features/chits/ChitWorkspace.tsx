@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Chit, ChitInput } from '../../types/chit'
 import { chitRepository } from '../../lib/db'
-import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, parseChitAmount, parseChitAmounts } from '../../lib/chits'
+import { chitEndDate, chitMonths, chitNetPayout, chitPayoutForecast, chitSchedule, isChitMonthPaid, parseChitAmount, parseChitAmounts } from '../../lib/chits'
 import { errorMessage } from '../../lib/errors'
 import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { formatDate, todayLocal } from '../../lib/ledger'
@@ -105,8 +105,10 @@ function ChitForm({ chit, busy, onSave }: {
         try { return { month: row.month, amount_paise: parseChitAmount(row.amount) } }
         catch (reason) { throw new Error(`EMI ${index + 1}: ${errorMessage(reason)}`) }
       })
-      if (chit?.payment_tracking === 'explicit' && chit.posted_through
-        && installments.some((entry) => entry.month <= chit.posted_through && entry.amount_paise <= 0)) {
+      const previousRows = chit ? chitSchedule(chit) : []
+      if (chit?.payment_tracking === 'explicit'
+        && installments.some((entry, index) => previousRows[index]
+          && isChitMonthPaid(chit, previousRows[index].month) && entry.amount_paise <= 0)) {
         throw new Error('A confirmed payment must keep a positive installment amount.')
       }
       const firstPayment = installments.find((entry) => entry.amount_paise > 0)
@@ -353,8 +355,8 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       </section>}
       {!selected && <div className="chit-tile-list">{chits.map((chit) => {
         const rows = chitSchedule(chit)
-        const completed = rows.filter((row) => row.month <= chit.posted_through).length
-        const nextInstallment = rows.find((row) => row.month > chit.posted_through)
+        const completed = rows.filter((row) => isChitMonthPaid(chit, row.month)).length
+        const nextInstallment = rows.find((row) => !isChitMonthPaid(chit, row.month))
         const payoutNear = upcomingProjectedPayoutMonths.has(chit.end_month) && chit.expected_payout_paise !== undefined
         const showPayoutIcon = payoutNear && completed >= rows.length - 1
         return <RecordTile key={chit.id} className="chit-record-tile" title={chit.name}
@@ -381,8 +383,8 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
       })}</div>}
       {selected && (() => {
         const rows = chitSchedule(selected)
-        const completed = rows.filter((row) => row.month <= selected.posted_through).length
-        const nextInstallment = rows.find((row) => row.month > selected.posted_through)
+        const completed = rows.filter((row) => isChitMonthPaid(selected, row.month)).length
+        const nextInstallment = rows.find((row) => !isChitMonthPaid(selected, row.month))
         const payoutNear = upcomingProjectedPayoutMonths.has(selected.end_month) && selected.expected_payout_paise !== undefined
         const showPayoutIcon = payoutNear && completed >= rows.length - 1
         return <section className="chit-detail" aria-label={selected.name}>
