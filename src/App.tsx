@@ -176,28 +176,6 @@ function App({ auth, account, syncControls, localMode }: AppProps) {
         </dialog>
         {auth && account && syncControls && (
           <div className="sync-quick-actions">
-            <button className="secondary sync-quick-button" aria-pressed={syncControls.syncOverview.autoSync}
-              disabled={syncControls.syncOverview.busy && !syncControls.syncOverview.autoSync}
-              onClick={() => {
-                if (!syncControls.syncOverview.enabled || syncControls.syncOverview.setupPending) {
-                  syncControls.openSync()
-                  return
-                }
-                const enable = !syncControls.syncOverview.autoSync
-                void syncControls.setAutoSync(enable).then(() => {
-                  setNotice(enable
-                    ? 'Auto sync is on. Saved changes upload when online; first-time setup stays manual.'
-                    : syncControls.syncOverview.busy
-                      ? 'Auto sync is off. The current sync may finish, but future saves will wait for manual sync.'
-                      : 'Auto sync is off. Pending saves stay on this device until you sync manually.')
-                }).catch((reason: unknown) => {
-                  setNotice(`Could not change Auto sync. ${errorMessage(reason)}`)
-                })
-              }}>
-              Auto sync: {syncControls.syncOverview.autoSync ? 'On' : 'Off'}
-            </button>
-            {(!syncControls.syncOverview.enabled || syncControls.syncOverview.setupPending)
-              && <span className="sync-quick-note">Complete first-time sync setup to turn it on.</span>}
             {syncControls.syncOverview.pendingOperations > 0
               && (!syncControls.syncOverview.autoSync || !online || syncControls.syncOverview.autoSyncError)
               && <button className="primary sync-quick-button"

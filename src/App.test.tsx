@@ -129,8 +129,6 @@ describe('ledger interface', () => {
       setAutoSync,
     }
     const { rerender } = render(<App auth={auth} account={account} syncControls={controls} />)
-    await user.click(screen.getByRole('button', { name: 'Auto sync: Off' }))
-    expect(setAutoSync).toHaveBeenCalledWith(true)
     const syncButton = await screen.findByRole('button', { name: 'Sync needed (2 pending)' })
     expect(syncButton).toBeEnabled()
     await user.click(syncButton)
@@ -161,10 +159,9 @@ describe('ledger interface', () => {
       syncOverview: { pendingOperations: 1, enabled: false, paused: true, autoSync: false, setupPending: false, busy: false },
       openSync, setAutoSync,
     }} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Auto sync: Off' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sync needed (1 pending)' }))
     expect(openSync).toHaveBeenCalledOnce()
     expect(setAutoSync).not.toHaveBeenCalled()
-    expect(screen.getByText('Complete first-time sync setup to turn it on.')).toBeInTheDocument()
   })
 
   it('opens export options in a popup instead of showing them above the tabs', async () => {

@@ -37,6 +37,10 @@ function authFixture(initial: Account | null = null) {
 }
 
 describe('invite-only login gate', () => {
+  async function openAccountMenu() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Open account menu' }))
+  }
+
   it('hides all financial UI until sign-in and server verification succeed', async () => {
     const { auth } = authFixture()
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
@@ -53,9 +57,20 @@ describe('invite-only login gate', () => {
     await screen.findByText('Private ledger')
     expect(getLedgerDatabaseName()).toBe(userDatabaseName(alice.id))
     expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
     expect(await screen.findByRole('dialog', { name: 'Access' })).toHaveTextContent('First cloud sync starts automatically')
     expect(screen.queryByText('Private ledger')).toBeInTheDocument()
+  })
+
+  it('shows a compact Auto sync toggle beside the account menu', async () => {
+    const { auth } = authFixture(alice)
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    const toggle = await screen.findByRole('button', { name: 'Auto sync: Off' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(toggle)
+    expect(await screen.findByRole('dialog', { name: 'Sync' })).toBeVisible()
   })
 
   it('warns and erases the account local data before explicit sign-out', async () => {
@@ -68,6 +83,7 @@ describe('invite-only login gate', () => {
     await screen.findByText('Private ledger')
     await repository.add(exampleInput)
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('records that have never been uploaded'))
     expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Cancel to keep this browser data and stay signed in'))
@@ -75,6 +91,7 @@ describe('invite-only login gate', () => {
     expect(await repository.list()).toHaveLength(1)
 
     vi.mocked(window.confirm).mockReturnValueOnce(true)
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledOnce())
     expect(await repository.list()).toEqual([])
@@ -90,9 +107,7 @@ describe('invite-only login gate', () => {
       <input aria-label="Draft" defaultValue="initial" />
     </>}</AuthGate>)
     await screen.findByLabelText('Draft')
-    const backupIcon = screen.getByRole('button', { name: 'Open backup and export' }).querySelector('svg path')?.getAttribute('d')
-    const refreshIcon = screen.getByRole('button', { name: 'Refresh ledger' }).querySelector('svg path')?.getAttribute('d')
-    expect(refreshIcon).not.toBe(backupIcon)
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Open backup and export' }))
     await waitFor(() => expect(openExport).toHaveBeenCalledOnce())
     window.removeEventListener('ledger-open-export', openExport)
@@ -101,6 +116,7 @@ describe('invite-only login gate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close sync controls' }))
     await userEvent.clear(screen.getByLabelText('Draft'))
     await userEvent.type(screen.getByLabelText('Draft'), 'unsaved')
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Refresh ledger' }))
     expect(screen.getByLabelText('Draft')).toHaveValue('initial')
   })
@@ -117,6 +133,7 @@ describe('invite-only login gate', () => {
 
     expect(screen.getByText('Current ledger screen')).toBeInTheDocument()
     expect(screen.queryByText(/Ledger is syncing with cloud/)).not.toBeInTheDocument()
+    await openAccountMenu()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeDisabled()
   })
 
@@ -124,6 +141,7 @@ describe('invite-only login gate', () => {
     const { auth } = authFixture(alice)
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
     await screen.findByText('Private ledger')
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete my server data' }))
     expect(screen.getByText(/does not delete this browser’s local records, your sign-in/)).toBeInTheDocument()
@@ -141,6 +159,7 @@ describe('invite-only login gate', () => {
     const { auth } = authFixture(alice)
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
     await screen.findByText('Private ledger')
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Open access controls' }))
     await userEvent.click(screen.getByRole('button', { name: /^Erase$/ }))
     expect(screen.getByText(/does not change cloud data, your sign-in or downloaded exports/)).toBeInTheDocument()
@@ -227,6 +246,7 @@ describe('invite-only login gate', () => {
     vi.mocked(auth.signOut).mockRejectedValueOnce(new Error('Network failed'))
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
     await screen.findByText('Private ledger')
+    await openAccountMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Local data was erased, but sign-out failed')
     expect(screen.queryByText('Private ledger')).not.toBeInTheDocument()

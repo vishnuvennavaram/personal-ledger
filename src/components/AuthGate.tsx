@@ -56,6 +56,8 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
   const [eraseMessage, setEraseMessage] = useState('')
   const [logoutErased, setLogoutErased] = useState(false)
   const [logoutProcessing, setLogoutProcessing] = useState(false)
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const accountMenu = useRef<HTMLDivElement>(null)
   const updateSyncOverview = useCallback((overview: CloudSyncOverview) => {
     setSyncOverview((previous) => previous.pendingOperations === overview.pendingOperations
       && previous.enabled === overview.enabled && previous.paused === overview.paused
@@ -76,6 +78,17 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
       setupPending: Boolean(next.setup),
     }))
   }, [syncControl])
+  async function toggleAutoSync() {
+    if (!syncOverview.enabled || syncOverview.setupPending) {
+      openSync()
+      return
+    }
+    try {
+      await setAutoSync(!syncOverview.autoSync)
+    } catch (reason) {
+      setActionError(`Could not change Auto sync. ${errorMessage(reason)}`)
+    }
+  }
   const accessDialog = useRef<HTMLDialogElement>(null)
   const syncDialog = useRef<HTMLDialogElement>(null)
 
@@ -90,6 +103,22 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
     if (syncOpen && dialog && !dialog.open) dialog.showModal()
     else if (!syncOpen && dialog?.open) dialog.close()
   }, [syncOpen])
+
+  useEffect(() => {
+    if (!accountMenuOpen) return
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountMenu.current?.contains(event.target)) setAccountMenuOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [accountMenuOpen])
 
   useEffect(() => {
     let disposed = false
@@ -308,28 +337,40 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
             <img src="/ledger.svg" width="38" height="38" alt="" />
             <strong>Personal Ledger</strong>
           </a>
-          <span className="account-email">{access.account.email}</span>
-          <div className="account-actions">
-            <button className="secondary account-icon-button" aria-label="Open access controls" title="Access"
-              onClick={() => setAccessOpen(true)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 8h5m-2.5-2.5v5" /></svg>
-              <span>Access</span>
+          <button className={`auto-sync-toggle ${syncOverview.autoSync ? 'is-on' : ''}`}
+            aria-label={`Auto sync: ${syncOverview.autoSync ? 'On' : 'Off'}`}
+            aria-pressed={syncOverview.autoSync}
+            disabled={syncBusy}
+            onClick={() => void toggleAutoSync()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" />
+            </svg>
+            <span className="auto-sync-dot" aria-hidden="true" />
+            <span className="auto-sync-label">
+              <span className="auto-sync-label-wide">Auto sync</span>
+              <span className="auto-sync-label-mobile">Sync</span>
+              <span className="auto-sync-state">{syncOverview.autoSync ? 'On' : 'Off'}</span>
+            </span>
+          </button>
+          <div className="account-menu" ref={accountMenu}>
+            <button className="account-menu-trigger" aria-label="Open account menu" aria-expanded={accountMenuOpen}
+              aria-haspopup="true" onClick={() => setAccountMenuOpen((open) => !open)}>
+              <span className="account-avatar" aria-hidden="true">{access.account.email.slice(0, 1).toUpperCase()}</span>
+              <span className="account-email">{access.account.email}</span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
             </button>
-            <button className="secondary account-icon-button" aria-label="Open backup and export" title="Backup"
-              onClick={() => window.dispatchEvent(new Event('ledger-open-export'))}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" /></svg>
-              <span>Backup</span>
-            </button>
-            <button className="secondary account-icon-button" aria-label="Refresh ledger" title="Refresh ledger"
-              onClick={refreshLedger}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" /></svg>
-              <span>Refresh</span>
-            </button>
-            <button className="secondary account-icon-button" aria-label="Sign out" title="Sign out"
-              disabled={busy || syncBusy || syncOverview.setupPending} onClick={() => void signOut()}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></svg>
-              <span>Sign out</span>
-            </button>
+            {accountMenuOpen && <div className="account-menu-panel">
+              <p className="account-menu-email">{access.account.email}</p>
+              <button className="account-menu-action" aria-label="Open access controls"
+                onClick={() => { setAccountMenuOpen(false); setAccessOpen(true) }}>Access</button>
+              <button className="account-menu-action" aria-label="Open backup and export"
+                onClick={() => { setAccountMenuOpen(false); window.dispatchEvent(new Event('ledger-open-export')) }}>Backup</button>
+              <button className="account-menu-action" aria-label="Refresh ledger"
+                onClick={() => { setAccountMenuOpen(false); refreshLedger() }}>Refresh</button>
+              <button className="account-menu-action is-destructive" aria-label="Sign out"
+                disabled={busy || syncBusy || syncOverview.setupPending}
+                onClick={() => { setAccountMenuOpen(false); void signOut() }}>Sign out</button>
+            </div>}
           </div>
         </header>
         <dialog ref={accessDialog} className="account-dialog" aria-labelledby="access-dialog-title"
