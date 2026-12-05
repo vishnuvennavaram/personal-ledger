@@ -71,6 +71,10 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`.
 See [authentication](./docs/authentication.md). `localhost` and `127.0.0.1`
 use separate browser data.
 
+For an internal, non-authenticated server, set `VITE_AUTH_MODE=local`.
+Local mode opens the normal ledger UI without sign-in, cloud sync or admin
+controls. Keep this mode off for public deployments.
+
 ## Validate
 
 ```sh

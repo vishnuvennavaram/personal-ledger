@@ -5,6 +5,14 @@ does not sync records. The production login build is live. Migration 009 for
 owner-initiated server deletion is applied, but the hosted deletion flow still
 needs testing. See [cloud storage and sync](./cloud-storage.md).
 
+## Internal/local mode
+
+Set `VITE_AUTH_MODE=local` for an internal server or a local-only build that
+must open without sign-in. This mode uses the browser-local ledger database,
+shows normal user sections, and omits account controls, cloud sync, and admin
+controls. It does not grant server access or create an authenticated account.
+Do not enable it for a public or shared deployment.
+
 ## Google and Supabase settings
 
 - Google authorized origins: `https://personal-ledger-883.pages.dev` and
