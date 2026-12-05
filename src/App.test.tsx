@@ -37,11 +37,11 @@ describe('ledger interface', () => {
     expect(enableLogin).toHaveBeenCalledOnce()
   })
 
-  it('orders the sections as requested and labels the ledger Transactions', async () => {
+  it('shows concise mobile-friendly section labels', async () => {
     render(<App />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Monthly Outlook', 'SIP', 'CC', 'Chits', 'Loans', 'P2P', 'Insurance', 'Transactions',
+      'Overview', 'Investments', 'Cards', 'Chit Funds', 'Loans', 'Lending', 'Insurance', 'Activity',
     ])
   })
 
@@ -78,7 +78,7 @@ describe('ledger interface', () => {
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
     await within(navigation).findByRole('button', { name: 'Admin' })
     expect(within(navigation).getAllByRole('button').slice(-2).map((button) => button.textContent))
-      .toEqual(['Transactions', 'Admin'])
+      .toEqual(['Activity', 'Admin'])
     await user.click(within(navigation).getByRole('button', { name: 'Admin' }))
     expect(await screen.findByRole('button', { name: 'Approve member access' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Revoke member access' })).toBeInTheDocument()

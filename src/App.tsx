@@ -29,6 +29,17 @@ interface AppProps {
   }
 }
 
+const workspaceNavItems = [
+  { id: 'outlook' as const, label: 'Overview', accessibleLabel: 'Monthly Outlook', icon: 'M3 4h18v16H3z M3 9h18 M8 4v5' },
+  { id: 'equity' as const, label: 'Investments', accessibleLabel: 'SIP', icon: 'M4 18V6m0 12h16 M7 14l4-4 3 2 4-6' },
+  { id: 'cards' as const, label: 'Cards', accessibleLabel: 'Credit Cards', icon: 'M3 5h18v14H3z M3 10h18 M7 15h4' },
+  { id: 'chits' as const, label: 'Chit Funds', accessibleLabel: 'Chits', icon: 'M12 3 4 7v10l8 4 8-4V7z M4 7l8 4 8-4 M12 11v10' },
+  { id: 'home' as const, label: 'Loans', accessibleLabel: 'Loans', icon: 'M3 11l9-7 9 7M5 10v10h14V10 M9 20v-6h6v6' },
+  { id: 'loans' as const, label: 'Lending', accessibleLabel: 'P2P', icon: 'M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 0a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 20a6 6 0 0 1 12 0m-2 0a6 6 0 0 1 12 0' },
+  { id: 'insurance' as const, label: 'Insurance', accessibleLabel: 'Insurance', icon: 'M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z M9 12l2 2 4-4' },
+  { id: 'general' as const, label: 'Activity', accessibleLabel: 'Transactions', icon: 'M5 4h14v16H5z M8 8h8M8 12h8M8 16h5' },
+] as const
+
 function App({ auth, account, syncControls, localMode }: AppProps) {
   const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance' | 'admin'>('outlook')
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -194,15 +205,22 @@ function App({ auth, account, syncControls, localMode }: AppProps) {
           </div>
         )}
         <nav className="workspace-nav" aria-label="Ledger sections">
-          <button aria-pressed={visibleWorkspace === 'outlook'} onClick={() => setWorkspace('outlook')}>Monthly Outlook</button>
-          <button aria-pressed={visibleWorkspace === 'equity'} onClick={() => setWorkspace('equity')}>SIP</button>
-          <button aria-label="Credit Cards" title="Credit Cards" aria-pressed={visibleWorkspace === 'cards'} onClick={() => setWorkspace('cards')}>CC</button>
-          <button aria-pressed={visibleWorkspace === 'chits'} onClick={() => setWorkspace('chits')}>Chits</button>
-          <button aria-pressed={visibleWorkspace === 'home'} onClick={() => setWorkspace('home')}>Loans</button>
-          <button aria-pressed={visibleWorkspace === 'loans'} onClick={() => setWorkspace('loans')}>P2P</button>
-          <button aria-pressed={visibleWorkspace === 'insurance'} onClick={() => setWorkspace('insurance')}>Insurance</button>
-          <button aria-pressed={visibleWorkspace === 'general'} onClick={() => setWorkspace('general')}>Transactions</button>
-          {auth && account && adminAccess === 'allowed' && <button aria-pressed={visibleWorkspace === 'admin'} onClick={() => setWorkspace('admin')}>Admin</button>}
+          {workspaceNavItems.map((item) => (
+            <button key={item.id} className="workspace-nav-item"
+              aria-label={item.accessibleLabel} title={item.accessibleLabel}
+              aria-current={visibleWorkspace === item.id ? 'page' : undefined}
+              aria-pressed={visibleWorkspace === item.id}
+              onClick={() => setWorkspace(item.id)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} /></svg>
+              <span>{item.label}</span>
+            </button>
+          ))}
+          {auth && account && adminAccess === 'allowed' && (
+            <button className="workspace-nav-item" aria-label="Admin" aria-pressed={visibleWorkspace === 'admin'} onClick={() => setWorkspace('admin')}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+              <span>Admin</span>
+            </button>
+          )}
         </nav>
         {adminAccess === 'checking' && auth && account && <p role="status">Checking administrator access...</p>}
         {adminAccessError && <p className="error" role="alert">

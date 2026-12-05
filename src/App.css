@@ -1,6 +1,85 @@
 .app-shell { max-width: 1152px; margin: auto; padding: 0 32px; }
 .local-mode-actions { display: flex; justify-content: flex-end; padding-top: 12px; }
 .app-shell > main { padding-bottom: 16px; }
+.app-shell .workspace-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 18px;
+  padding: 6px;
+  overflow-x: auto;
+  border: 1px solid #dfe4db;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 8px 24px rgb(22 48 37 / 8%);
+  backdrop-filter: blur(14px);
+  scrollbar-width: none;
+}
+.app-shell .workspace-nav::-webkit-scrollbar { display: none; }
+.app-shell .workspace-nav-item {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: #637067;
+  font-size: .78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.app-shell .workspace-nav-item svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-shell .workspace-nav-item:hover:not(:disabled) { background: #edf2ed; color: #174f46; }
+.app-shell .workspace-nav-item[aria-pressed="true"] {
+  border-color: #789485;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 5px 14px rgb(23 79 70 / 16%);
+}
+@media (max-width: 760px) {
+  .app-shell { padding-inline: 12px; }
+  .app-shell > main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .app-shell .workspace-nav {
+    position: fixed;
+    top: auto;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 10px;
+    z-index: 100;
+    margin: 0;
+    padding: 6px;
+    border-radius: 18px;
+    background: rgb(255 255 255 / 96%);
+    box-shadow: 0 12px 36px rgb(22 48 37 / 20%);
+  }
+  .app-shell .workspace-nav-item {
+    flex: 0 0 72px;
+    min-height: 58px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 4px;
+    border-radius: 12px;
+    font-size: .64rem;
+  }
+  .app-shell .workspace-nav-item svg { width: 20px; height: 20px; }
+  .app-shell .workspace-nav-item span { max-width: 68px; overflow: hidden; text-overflow: ellipsis; }
+}
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; }
 .welcome.page-heading { flex-direction: row; align-items: center; }
 .welcome > .page-heading-content { width: 100%; }
