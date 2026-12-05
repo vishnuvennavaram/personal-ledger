@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 8px 0 18px;
+  margin: 8px 0 8px;
   padding: 6px;
   overflow-x: auto;
   border: 1px solid #dfe4db;
@@ -105,7 +105,7 @@
 .card-bulk-payment-row > label { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .card-bulk-payment-row > input { min-width: 0; }
 .card-bulk-payment-row > .form-note, .card-bulk-payment-row > button { grid-column: 1 / -1; margin: 0; }
-.welcome { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0 16px; }
+.welcome { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0 12px; }
 .eyebrow { font-size: .65rem; font-weight: 700; letter-spacing: .12em; color: #66786b; margin-bottom: 12px; }
 .welcome h1 { margin-bottom: 12px; }
 .welcome > div > p:last-child { font-size: .94rem; color: #637067; margin-bottom: 0; }
@@ -203,7 +203,7 @@ dialog::backdrop { background: #183b3280; }
 @media (max-width: 760px) {
   .app-shell { padding: 0 20px; }
   .app-shell > main { padding-bottom: calc(36px + env(safe-area-inset-bottom)); }
-  .welcome { align-items: flex-start; flex-direction: column; padding-top: 20px; gap: 12px; }
+  .welcome { align-items: flex-start; flex-direction: column; padding-top: 4px; padding-bottom: 8px; gap: 8px; }
   .summary-grid { gap: 12px; grid-template-columns: 1fr 1fr; }
   .summary-card.balance { grid-column: 1 / -1; }
   .summary-card { padding: 16px; }

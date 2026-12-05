@@ -331,7 +331,7 @@ export function ChitWorkspace({ onTransactionsChanged }: { onTransactionsChanged
   return <section className="equity-workspace chit-workspace" aria-labelledby="chits-title">
     <div className="welcome"><div className="page-heading-content">
       <div className="page-heading">
-        <h1 id="chits-title">Chits</h1>
+        <h1 id="chits-title">Chit Funds</h1>
       </div>
     </div></div>
     {notice && <p className="notice" role="status">{notice}</p>}

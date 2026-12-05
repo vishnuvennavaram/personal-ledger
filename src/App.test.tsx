@@ -101,7 +101,7 @@ describe('ledger interface', () => {
     }
     render(<App auth={auth} account={account} />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
-    await screen.findByRole('heading', { name: 'Monthly Outlook' })
+    await screen.findByRole('heading', { name: 'Overview' })
     expect(within(navigation).queryByRole('button', { name: 'Admin' })).not.toBeInTheDocument()
     expect(auth.isAdmin).toHaveBeenCalledOnce()
   })
@@ -178,7 +178,7 @@ describe('ledger interface', () => {
   it('opens Monthly Outlook by default and keeps refresh controls out of section headers', async () => {
     const user = userEvent.setup()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Monthly Outlook' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     const pages = ['Transactions', 'Monthly Outlook', 'P2P', 'Credit Cards', 'SIP', 'Chits', 'Insurance', 'Loans']
     for (const page of pages) {
       await user.click(screen.getByRole('button', { name: page }))
@@ -361,7 +361,7 @@ describe('ledger interface', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
     await screen.findByRole('heading', { name: 'Salary' })
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Ledger totals' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Summary month')).not.toBeInTheDocument()

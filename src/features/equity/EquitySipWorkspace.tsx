@@ -323,7 +323,7 @@ export function EquitySipWorkspace({ onTransactionsChanged }: Props) {
     <section className="equity-workspace" aria-labelledby="equity-title">
       <div className="welcome">
         <div className="page-heading-content">
-          <div className="page-heading"><h1 id="equity-title">SIP</h1></div>
+          <div className="page-heading"><h1 id="equity-title">Investments</h1></div>
           <p className="equity-valuation-reminder">Update portfolio value yearly; estimates add recorded SIPs, not market gains or losses.</p>
         </div>
       </div>

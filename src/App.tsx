@@ -230,7 +230,7 @@ function App({ auth, account, syncControls, localMode }: AppProps) {
         {visibleWorkspace === 'general' && (
         <section className="welcome">
           <div className="page-heading-content">
-            <div className="page-heading"><h1>Transactions</h1></div>
+            <div className="page-heading"><h1>Activity</h1></div>
           </div>
           <button className="primary add-button" disabled={disabled} onClick={() => { setNotice(''); setEditor('new') }}>
             <span aria-hidden="true">+</span> Add transaction

@@ -97,7 +97,7 @@ describe('Insurance workspace', () => {
     await screen.findByRole('article', { name: 'My car' })
     expect(await ledgerRepository.list()).toEqual([])
     const policy = screen.getByRole('article', { name: 'My car' })
-    const heading = screen.getByRole('heading', { name: 'Your policies' })
+    const heading = screen.getByRole('heading', { name: 'Insurance' })
     expect(heading.parentElement).toHaveTextContent('Car · Bike · Health · Term · LIC · NPS · Insurance')
     const actions = screen.getByRole('group', { name: 'Policy management actions' })
     expect(heading.closest('.insurance-heading')?.nextElementSibling).toBe(actions)

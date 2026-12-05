@@ -86,7 +86,7 @@ export function MonthlyOutlook({ revision = 0, onEditRecurringIncome }: {
   ] as const : []
   return <section className="equity-workspace" aria-labelledby="outlook-title">
     <div className="welcome"><div className="page-heading-content">
-      <div className="page-heading"><h1 id="outlook-title">Monthly Outlook</h1></div>
+      <div className="page-heading"><h1 id="outlook-title">Overview</h1></div>
     </div></div>
     <div className="outlook-month-control">
     {trendsOpen ? <button className="secondary outlook-month-button" onClick={() => setTrendsOpen(false)}

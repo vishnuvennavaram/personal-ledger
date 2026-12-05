@@ -177,7 +177,7 @@ export function LendingWorkspace({ onTransactionsChanged }: Props) {
   return (
     <section aria-labelledby="lending-title" className="lending-workspace">
       <div className="welcome p2p-header">
-        <h1 id="lending-title">P2P</h1>
+        <h1 id="lending-title">Lending</h1>
         <div className="loan-actions p2p-section-tabs" role="group" aria-label="P2P sections">
           <button className="secondary projection-toggle" aria-pressed={!projections && direction === 'lent'}
             onClick={() => { setProjections(false); setDirection('lent'); setOverall(false); setSelectedId('') }}>Lent</button>

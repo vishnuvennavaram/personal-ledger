@@ -161,7 +161,7 @@ export function CardWorkspace({ onChanged }: { onChanged: () => void }) {
   const average = cardMonthlyAverage(cardPayments, month)
   return <section aria-labelledby="cards-title" className="cards-workspace">
     <div className="welcome page-heading">
-      <h1 id="cards-title">Credit Cards</h1>
+      <h1 id="cards-title">Cards</h1>
     </div>
     {notice && <p className="notice" role="status">{notice}</p>}
     <div className="card-tabs-toolbar">

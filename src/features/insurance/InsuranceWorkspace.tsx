@@ -174,7 +174,7 @@ export function InsuranceWorkspace({ onTransactionsChanged }: { onTransactionsCh
   return <section className="equity-workspace insurance-workspace" aria-labelledby="insurance-title">
     <div className="welcome insurance-heading">
       <div className="page-heading-content">
-        <h1 id="insurance-title">Your policies</h1>
+        <h1 id="insurance-title">Insurance</h1>
         <p className="insurance-category-note">Car · Bike · Health · Term · LIC · NPS · Insurance</p>
       </div>
     </div>
