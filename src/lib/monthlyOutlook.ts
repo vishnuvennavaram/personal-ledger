@@ -10,8 +10,6 @@ import type { MonthlyOutlookRow } from './equitySip'
 import { calculateMonthlyOutlook, plannedSIPForMonth } from './equitySip'
 import { cardMonthOffset } from './cards'
 import { isValidDate, todayLocal } from './ledger'
-import { commitmentStatus } from './loans'
-import { cardMonthlyAverage } from './cards'
 
 export interface OutlookData {
   transactions: Transaction[]
@@ -59,20 +57,10 @@ export function monthlyOutlookTrends(data: OutlookData, month: string, today = t
   })
 }
 
-export function defaultOutlookMonth(data: OutlookData, today = todayLocal()): string {
+export function defaultOutlookMonth(_data: OutlookData, today = todayLocal()): string {
   if (!isValidDate(today)) throw new Error('Choose a valid outlook calculation date.')
   const month = today.slice(0, 7)
-  const knownUnpaid = [...data.home, ...data.personal].some((row) => row.date.startsWith(month) && row.date > today)
-    || data.insurance.some((row) => row.date.startsWith(month))
-    || data.loans.filter((loan) => loan.direction === 'borrowed')
-      .some((loan) => commitmentStatus(loan, today).some((row) => row.date.startsWith(month) && row.remaining > 0n))
-  const actualSip = data.transactions.filter((row) => row.type === 'investment' && row.equity_contribution_id
-    && row.transaction_date.startsWith(month)).reduce((sum, row) => sum + BigInt(row.amount_paise), 0n)
-  const actualCards = data.transactions.filter((row) => row.type === 'expense' && row.card_payment_id
-    && row.transaction_date.startsWith(month)).reduce((sum, row) => sum + BigInt(row.amount_paise), 0n)
-  const plannedSip = plannedSIPForMonth(data.portfolio, month)
-  const undatedUnpaid = actualSip < plannedSip || actualCards < cardMonthlyAverage(data.cards, month).average
-  return knownUnpaid || (Number(today.slice(8)) <= 7 && undatedUnpaid) ? month : cardMonthOffset(month, 1)
+  return Number(today.slice(8)) >= 11 ? cardMonthOffset(month, 1) : month
 }
 
 export function selectedMonthOutlook(data: OutlookData, month: string, today = todayLocal()): SelectedMonthOutlook {

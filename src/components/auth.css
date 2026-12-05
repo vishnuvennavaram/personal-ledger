@@ -22,6 +22,9 @@
 .account-avatar { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto; border-radius: 50%; background: #174f46; color: #fff; font-size: .82rem; font-weight: 800; }
 .account-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #48594d; }
 .account-menu-trigger svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.account-menu-trigger { position: relative; }
+.account-menu-badge { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border: 2px solid #fff; border-radius: 999px; background: #b33a32; color: #fff; font-size: .68rem; font-weight: 800; }
+.account-menu-action-count { float: right; min-width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 999px; background: #f4dcd8; color: #8d2d24; font-size: .72rem; font-weight: 800; }
 .account-menu-panel { position: absolute; z-index: 50; top: calc(100% + 8px); right: 0; width: min(260px, calc(100vw - 32px)); padding: 7px; border: 1px solid #dfe4db; border-radius: 12px; background: #fff; box-shadow: 0 16px 40px #1630252e; }
 .account-menu-email { margin: 4px 8px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #637067; font-size: .76rem; }
 .account-menu-action { width: 100%; min-height: 42px; margin: 0; padding: 9px 10px; border-radius: 8px; background: transparent; color: #25352f; text-align: left; }

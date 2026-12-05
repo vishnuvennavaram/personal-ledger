@@ -14,8 +14,10 @@ import { useSyncRefresh } from '../../lib/useSyncRefresh'
 import { MonthlyOutflowTrends } from './MonthlyOutflowTrends'
 import './equity.css'
 
-export function MonthlyOutlook({ revision = 0, onEditRecurringIncome }: {
-  revision?: number; onEditRecurringIncome?: (transaction: Transaction) => void
+export function MonthlyOutlook({ revision = 0, onEditRecurringIncome, onNavigateTo }: {
+  revision?: number
+  onEditRecurringIncome?: (transaction: Transaction) => void
+  onNavigateTo?: (workspace: 'loans' | 'cards' | 'equity' | 'home' | 'chits' | 'insurance' | 'general', target?: 'home-loan' | 'personal-loan') => void
 }) {
   const [data, setData] = useState<OutlookData | null>(null)
   const [month, setMonth] = useState(todayLocal().slice(0, 7))
@@ -74,19 +76,19 @@ export function MonthlyOutlook({ revision = 0, onEditRecurringIncome }: {
   }
   months.sort()
   const breakdown = projection ? [
-    ['P2P repayments', 'Investment', projection.p2p, projection.unpaid.p2p],
-    ['Credit cards', 'Expense', projection.creditCards, projection.unpaid.creditCards],
-    ['SIP', 'Investment', projection.sip, projection.unpaid.sip],
-    ['Chits', 'Investment', projection.chits, projection.unpaid.chits],
-    ['Home loan', 'Expense', projection.homeLoan, projection.unpaid.homeLoan],
-    ['Personal loan', 'Expense', projection.personalLoan, projection.unpaid.personalLoan],
-    ['Insurance', 'Expense', projection.insurance, projection.unpaid.insurance],
-    ['Expenses', 'Expense', projection.regularExpenses, 0n],
-    ['Inflow', 'Income', projection.inflow, 0n],
+    ['Lending', 'Investment', projection.p2p, projection.unpaid.p2p, 'loans'],
+    ['Credit cards', 'Expense', projection.creditCards, projection.unpaid.creditCards, 'cards'],
+    ['Investments', 'Investment', projection.sip, projection.unpaid.sip, 'equity'],
+    ['Chits', 'Investment', projection.chits, projection.unpaid.chits, 'chits'],
+    ['Home loan', 'Expense', projection.homeLoan, projection.unpaid.homeLoan, 'home', 'home-loan'],
+    ['Personal loan', 'Expense', projection.personalLoan, projection.unpaid.personalLoan, 'home', 'personal-loan'],
+    ['Insurance', 'Expense', projection.insurance, projection.unpaid.insurance, 'insurance'],
+    ['Expenses', 'Expense', projection.regularExpenses, 0n, 'general'],
+    ['Inflow', 'Income', projection.inflow, 0n, 'general'],
   ] as const : []
   return <section className="equity-workspace" aria-labelledby="outlook-title">
     <div className="welcome"><div className="page-heading-content">
-      <div className="page-heading"><h1 id="outlook-title">Overview</h1></div>
+      <div className="page-heading"><h1 id="outlook-title">Home</h1></div>
     </div></div>
     <div className="outlook-month-control">
     {trendsOpen ? <button className="secondary outlook-month-button" onClick={() => setTrendsOpen(false)}
@@ -143,8 +145,11 @@ export function MonthlyOutlook({ revision = 0, onEditRecurringIncome }: {
       </section>
       <div className="loan-table-scroll" role="region" aria-label="Selected month breakdown" tabIndex={0}>
         <table className="loan-table"><thead><tr><th scope="col">Section</th><th scope="col">Type</th><th scope="col">Amount</th></tr></thead>
-          <tbody>{breakdown.map(([label, type, amount, unpaid]) => <tr key={label}>
-            <th scope="row">{label}</th><td>{type}</td><td>
+          <tbody>{breakdown.map(([label, type, amount, unpaid, workspace, target]) => <tr key={label}>
+            <th scope="row">{onNavigateTo
+              ? <button className="outlook-section-link" type="button"
+                aria-label={`Open ${label}`} onClick={() => onNavigateTo(workspace, target)}>{label}</button>
+              : label}</th><td>{type}</td><td>
               <span className={unpaid > 0n ? 'outlook-unpaid' : undefined}
                 title={unpaid > 0n ? `${formatMoney(unpaid, true)} unpaid` : undefined}>
                 {formatMoney(amount, true)}

@@ -51,6 +51,21 @@ describe('invite-only login gate', () => {
     expect(auth.signIn).toHaveBeenCalledOnce()
   })
 
+  it('shows Admin in the account menu with an inactive-invite badge', async () => {
+    const { auth } = authFixture(alice)
+    vi.mocked(auth.isAdmin).mockResolvedValue(true)
+    vi.mocked(auth.listInvites).mockResolvedValue([
+      { email: 'one@example.com', active: false, status: 'pending' },
+      { email: 'two@example.com', active: false, status: 'pending' },
+      { email: 'three@example.com', active: true, status: 'approved' },
+    ])
+    render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)
+    await screen.findByText('Private ledger')
+    expect(await screen.findByLabelText('2 inactive invitations')).toBeInTheDocument()
+    await openAccountMenu()
+    expect(screen.getByRole('button', { name: 'Open admin' })).toHaveTextContent('Admin2')
+  })
+
   it('opens an approved account in its own database', async () => {
     const { auth } = authFixture(alice)
     render(<AuthGate auth={auth}><p>Private ledger</p></AuthGate>)

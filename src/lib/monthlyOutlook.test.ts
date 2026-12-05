@@ -39,25 +39,22 @@ describe('selected month outlook', () => {
     expect(rows[11].totalOutflow).toBe(60000n)
     expect(() => monthlyOutlookTrends(loaded, 'invalid')).toThrow('valid outlook month')
   })
-  it('waits for dated premiums even after the seventh and advances when all known payments are cleared', () => {
+  it('shows the current month through the tenth and advances from the eleventh', () => {
     const loaded = data()
-    expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-10')
-    loaded.insurance = []
-    loaded.loans = []
+    expect(defaultOutlookMonth(loaded, '2026-10-10')).toBe('2026-10')
+    expect(defaultOutlookMonth(loaded, '2026-10-11')).toBe('2026-11')
     expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-11')
     expect(defaultOutlookMonth(loaded, '2026-10-07')).toBe('2026-10')
-    expect(defaultOutlookMonth(loaded, '2026-10-08')).toBe('2026-11')
-    loaded.portfolio = null
-    expect(defaultOutlookMonth(loaded, '2026-10-02')).toBe('2026-11')
+    expect(defaultOutlookMonth(loaded, '2026-10-08')).toBe('2026-10')
   })
 
-  it('keeps the normal Outlook month selection when an insurance renewal is within 60 days', () => {
+  it('uses the eleventh cutoff regardless of insurance renewals', () => {
     const loaded = data()
     loaded.insurance = [{ date: '2026-12-20', amount_paise: 200000 }]
     loaded.loans = []
     expect(defaultOutlookMonth(loaded, '2026-10-25')).toBe('2026-11')
     expect(defaultOutlookMonth(loaded, '2026-10-07')).toBe('2026-10')
-    expect(defaultOutlookMonth(loaded, '2026-10-08')).toBe('2026-11')
+    expect(defaultOutlookMonth(loaded, '2026-10-11')).toBe('2026-11')
   })
 
   it('shows only recorded outflows in past months and excludes income', () => {

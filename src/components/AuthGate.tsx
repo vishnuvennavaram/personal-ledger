@@ -58,6 +58,8 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
   const [logoutProcessing, setLogoutProcessing] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const accountMenu = useRef<HTMLDivElement>(null)
+  const [adminAllowed, setAdminAllowed] = useState(false)
+  const [adminPendingCount, setAdminPendingCount] = useState(0)
   const updateSyncOverview = useCallback((overview: CloudSyncOverview) => {
     setSyncOverview((previous) => previous.pendingOperations === overview.pendingOperations
       && previous.enabled === overview.enabled && previous.paused === overview.paused
@@ -119,6 +121,37 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [accountMenuOpen])
+
+  useEffect(() => {
+    if (access.status !== 'allowed') {
+      return
+    }
+    let active = true
+    async function refreshAdmin() {
+      try {
+        const allowed = await auth.isAdmin()
+        if (!active) return
+        setAdminAllowed(allowed)
+        if (!allowed) {
+          setAdminPendingCount(0)
+          return
+        }
+        const invites = await auth.listInvites()
+        if (active) setAdminPendingCount(invites.filter((invite) => invite.status === 'pending').length)
+      } catch {
+        if (active) {
+          setAdminAllowed(false)
+          setAdminPendingCount(0)
+        }
+      }
+    }
+    void refreshAdmin()
+    window.addEventListener('ledger-invites-changed', refreshAdmin)
+    return () => {
+      active = false
+      window.removeEventListener('ledger-invites-changed', refreshAdmin)
+    }
+  }, [access, auth])
 
   useEffect(() => {
     let disposed = false
@@ -358,9 +391,17 @@ export function AuthGate({ auth, allowLocalMode = false, children }: AuthGatePro
               <span className="account-avatar" aria-hidden="true">{access.account.email.slice(0, 1).toUpperCase()}</span>
               <span className="account-email">{access.account.email}</span>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
+              {adminPendingCount > 0 && <span className="account-menu-badge" aria-label={`${adminPendingCount} inactive invitations`}>
+                {adminPendingCount > 99 ? '99+' : adminPendingCount}
+              </span>}
             </button>
             {accountMenuOpen && <div className="account-menu-panel">
               <p className="account-menu-email">{access.account.email}</p>
+              {adminAllowed && <button className="account-menu-action" aria-label="Open admin"
+                onClick={() => { setAccountMenuOpen(false); window.dispatchEvent(new Event('ledger-open-admin')) }}>
+                Admin
+                {adminPendingCount > 0 && <span className="account-menu-action-count">{adminPendingCount}</span>}
+              </button>}
               <button className="account-menu-action" aria-label="Open access controls"
                 onClick={() => { setAccountMenuOpen(false); setAccessOpen(true) }}>Access</button>
               <button className="account-menu-action" aria-label="Open backup and export"

@@ -22,6 +22,7 @@ export interface LedgerAuth {
 export interface LedgerInvite {
   email: string
   active: boolean
+  status?: 'pending' | 'approved' | 'revoked'
 }
 
 export function createLedgerAuth(client: SupabaseClient): LedgerAuth {
@@ -113,6 +114,10 @@ export function createLedgerAuth(client: SupabaseClient): LedgerAuth {
       return { id: data.user.id, email: data.user.email }
     },
     async isAllowed() {
+      const { error: requestError } = await client.rpc('request_ledger_access')
+      if (requestError && (requestError as { code?: string }).code !== 'PGRST202') {
+        throw new Error(`Could not register access pending approval. ${requestError.message}`)
+      }
       const { data, error } = await client.rpc('is_ledger_member')
       if (error) throw new Error(`Could not verify your invitation. ${error.message}`)
       if (typeof data !== 'boolean') throw new Error('The invitation check returned an invalid response.')

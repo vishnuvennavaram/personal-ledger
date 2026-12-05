@@ -146,10 +146,19 @@ describe('Supabase auth adapter', () => {
 
   it('uses a caller-only RPC, preserving errors and rejecting malformed approvals', async () => {
     const { auth, fetch } = fixture()
+    fetch.mockResolvedValueOnce(new Response('{"message":"Function not found","code":"PGRST202"}', {
+      status: 404, headers: { 'Content-Type': 'application/json' },
+    }))
     expect(await auth.isAllowed()).toBe(true)
-    expect(String(fetch.mock.calls[0][0])).toContain('/rest/v1/rpc/is_ledger_member')
+    expect(String(fetch.mock.calls[1][0])).toContain('/rest/v1/rpc/is_ledger_member')
+    fetch.mockResolvedValueOnce(new Response('{"message":"Function not found","code":"PGRST202"}', {
+      status: 404, headers: { 'Content-Type': 'application/json' },
+    }))
     fetch.mockResolvedValueOnce(new Response('false', { headers: { 'Content-Type': 'application/json' } }))
     expect(await auth.isAllowed()).toBe(false)
+    fetch.mockResolvedValueOnce(new Response('{"message":"Function not found","code":"PGRST202"}', {
+      status: 404, headers: { 'Content-Type': 'application/json' },
+    }))
     fetch.mockResolvedValueOnce(new Response('"true"', { headers: { 'Content-Type': 'application/json' } }))
     await expect(auth.isAllowed()).rejects.toThrow('invalid response')
     fetch.mockResolvedValueOnce(new Response('{"message":"Function missing","code":"PGRST202"}', {

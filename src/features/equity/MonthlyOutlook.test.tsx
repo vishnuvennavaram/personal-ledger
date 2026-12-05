@@ -104,8 +104,8 @@ describe('next month outlook', () => {
     expect(within(totals).getByRole('img', { name: 'Projected net outflow' })).toBeInTheDocument()
     const breakdown = screen.getByRole('table')
     for (const [label, amount] of [
-      ['P2P repayments', '₹9,000'], ['Credit cards', '₹8,000'],
-      ['SIP', '₹2,000'], ['Chits', '₹3,000'], ['Home loan', '₹10,000'],
+      ['Lending', '₹9,000'], ['Credit cards', '₹8,000'],
+      ['Investments', '₹2,000'], ['Chits', '₹3,000'], ['Home loan', '₹10,000'],
       ['Personal loan', '₹5,000'], ['Insurance', '₹48,000'], ['Expenses', '₹100'],
       ['Inflow', '₹30,000'],
     ]) {
@@ -130,7 +130,7 @@ describe('next month outlook', () => {
     const view = render(<MonthlyOutlook />)
     await screen.findByRole('region', { name: 'Monthly projection totals' })
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-10')
-    let sip = screen.getByRole('row', { name: /^SIP / })
+    let sip = screen.getByRole('row', { name: /^Investments / })
     expect(sip.querySelector('.outlook-unpaid')).toHaveTextContent('₹2,000')
     expect(within(sip).getByText('₹1,000 unpaid')).toBeVisible()
     expect(screen.getByRole('row', { name: /^Expenses / }).querySelector('.outlook-unpaid')).toBeNull()
@@ -140,7 +140,7 @@ describe('next month outlook', () => {
     render(<MonthlyOutlook />)
     await screen.findByRole('region', { name: 'Monthly projection totals' })
     await user.selectOptions(screen.getByLabelText('Outlook month'), '2026-10')
-    sip = screen.getByRole('row', { name: /^SIP / })
+    sip = screen.getByRole('row', { name: /^Investments / })
     expect(sip).toHaveTextContent('₹2,000')
     expect(sip.querySelector('.outlook-unpaid')).toBeNull()
 
@@ -163,7 +163,7 @@ describe('next month outlook', () => {
     view.unmount()
     render(<MonthlyOutlook />)
     await screen.findByRole('region', { name: 'Monthly projection totals' })
-    expect(screen.getByLabelText('Outlook month')).toHaveValue('2027-02')
+    expect(screen.getByLabelText('Outlook month')).toHaveValue('2027-01')
   })
 
   it('shows upcoming insurance renewals through 60 days ahead', async () => {

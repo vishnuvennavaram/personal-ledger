@@ -57,6 +57,7 @@ export function InviteAdmin({ auth, adminAccess }: {
       await auth.setInvite(target, action === 'approve')
       setMessage(`${action === 'approve' ? 'Approved' : 'Revoked'} access for ${target}.`)
       setAddress('')
+      window.dispatchEvent(new Event('ledger-invites-changed'))
     } catch (reason) {
       setError(`Could not ${action === 'approve' ? 'approve' : 'revoke'} ${target}. ${errorMessage(reason)}`)
     } finally {

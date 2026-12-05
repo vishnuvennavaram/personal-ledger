@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { DATABASE_NAME, homeLoanRepository, personalLoanRepository, ledgerRepository } from '../../lib/db'
 import { homeLoanInput } from '../../test/homeLoanFixtures'
+import { HomeLoanWorkspace } from './HomeLoanWorkspace'
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -23,6 +24,12 @@ async function openHomeLoan() {
 }
 
 describe('Home Loan workspace', () => {
+  it('can open directly on the personal loan tab', async () => {
+    await personalLoanRepository.save(homeLoanInput({ name: 'Personal bank' }))
+    render(<HomeLoanWorkspace initialKind="personal" onTransactionsChanged={() => {}} />)
+    expect(await screen.findByRole('button', { name: 'Personal loan' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('keeps home and personal loan edit/delete actions grouped beside the title', async () => {
     await homeLoanRepository.save(homeLoanInput())
     await personalLoanRepository.save(homeLoanInput({ name: 'Personal bank' }))
@@ -145,7 +152,7 @@ describe('Home Loan workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect((await ledgerRepository.list()).find((record) => record.description.includes('part payment'))?.amount_paise).toBe(600000)
 
-    await user.click(screen.getByRole('button', { name: 'Transactions' }))
+    await user.click(screen.getByRole('button', { name: 'Activity' }))
     const row = await waitFor(() => screen.getAllByRole('listitem')
       .find((item) => item.textContent?.includes('My home bank EMI (assumed paid)'))!)
     expect(row.querySelector('.transaction-value > span')).toBeNull()

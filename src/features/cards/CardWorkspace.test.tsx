@@ -61,7 +61,7 @@ describe('credit cards workflow', () => {
   it('records and edits all card payments in one save and keeps linked expenses manageable', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: 'Credit Cards' }))
+    await user.click(screen.getByRole('button', { name: 'Cards' }))
     await screen.findByText('No cards yet. Add a card nickname to get started.')
     for (const cardName of ['Everyday', 'Other Bank']) {
       await user.click(screen.getByRole('button', { name: 'Add card' }))
@@ -108,10 +108,10 @@ describe('credit cards workflow', () => {
     expect(await ledgerRepository.list()).toHaveLength(2)
     expect((await ledgerRepository.list()).map((item) => item.amount_paise)).toEqual(expect.arrayContaining([600000, 30000]))
 
-    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
+    await user.click(screen.getByRole('button', { name: 'Home' }))
     const forecast = await screen.findByRole('region', { name: 'Monthly projection totals' })
     expect(within(forecast).getByText('Expenses').parentElement).toHaveTextContent('₹6,300')
-    await user.click(screen.getByRole('button', { name: 'Credit Cards' }))
+    await user.click(screen.getByRole('button', { name: 'Cards' }))
     await user.click(await screen.findByRole('button', { name: 'Pay / Edit' }))
     await screen.findByRole('textbox', { name: 'Everyday' })
     await user.click(screen.getAllByRole('button', { name: 'Delete payment' })[0])

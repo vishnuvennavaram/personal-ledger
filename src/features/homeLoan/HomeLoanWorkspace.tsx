@@ -125,8 +125,11 @@ function formatScheduleMoney(amountPaise: number, kind: HomeLoan['id']) {
   return kind === 'personal' ? formatLoanMoney(amountPaise) : formatMoney(amountPaise)
 }
 
-export function HomeLoanWorkspace({ onTransactionsChanged }: { onTransactionsChanged: () => void }) {
-  const [kind, setKind] = useState<'primary' | 'personal'>('primary')
+export function HomeLoanWorkspace({ onTransactionsChanged, initialKind = 'primary' }: {
+  onTransactionsChanged: () => void
+  initialKind?: 'primary' | 'personal'
+}) {
+  const [kind, setKind] = useState<'primary' | 'personal'>(initialKind)
   return <section aria-label="Loans">
     <div className="welcome loans-page-heading">
       <div><h1 id="home-loan-title">Loans</h1><p className="home-loan-caption">EMIs, part payments, rate resets, and the path to being debt-free.</p></div>

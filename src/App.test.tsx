@@ -17,7 +17,7 @@ afterEach(async () => {
 
 async function openForm() {
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+  await user.click(await screen.findByRole('button', { name: 'Activity' }))
   await screen.findByText('A fresh start for your finances')
   await user.click(screen.getByRole('button', { name: 'Add transaction' }))
   await user.type(screen.getByLabelText('Amount (INR)'), '125.50')
@@ -41,25 +41,25 @@ describe('ledger interface', () => {
     render(<App />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Overview', 'Investments', 'Cards', 'Chit Funds', 'Loans', 'Lending', 'Insurance', 'Activity',
+      'Home', 'Investments', 'Cards', 'Chit', 'Loans', 'Lending', 'Insurance', 'Activity', 'More',
     ])
   })
 
   it('refreshes the open transaction section after background sync without resetting the screen', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByText('A fresh start for your finances')
     await ledgerRepository.add({ ...exampleInput, description: 'Synced from cloud' })
 
     fireEvent(window, new Event(LEDGER_SYNC_APPLIED_EVENT))
 
     expect(await screen.findByText(/Synced from cloud/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Transactions' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText('Opening your local ledger...')).not.toBeInTheDocument()
   })
 
-  it('places Admin beside Transactions and keeps hard reset server-authorized', async () => {
+  it('opens Admin from the account menu event and keeps hard reset server-authorized', async () => {
     const account: Account = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' }
     const auth: LedgerAuth = {
       syncToken: vi.fn(async () => 'test-token'),
@@ -73,13 +73,8 @@ describe('ledger interface', () => {
       signOut: vi.fn(async () => {}),
       subscribe: vi.fn(() => () => {}),
     }
-    const user = userEvent.setup()
     render(<App auth={auth} account={account} />)
-    const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
-    await within(navigation).findByRole('button', { name: 'Admin' })
-    expect(within(navigation).getAllByRole('button').slice(-2).map((button) => button.textContent))
-      .toEqual(['Activity', 'Admin'])
-    await user.click(within(navigation).getByRole('button', { name: 'Admin' }))
+    fireEvent(window, new Event('ledger-open-admin'))
     expect(await screen.findByRole('button', { name: 'Approve member access' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Revoke member access' })).toBeInTheDocument()
     expect(screen.getByText(/Hard reset of another user's data is unavailable here/)).toBeInTheDocument()
@@ -101,7 +96,7 @@ describe('ledger interface', () => {
     }
     render(<App auth={auth} account={account} />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })
-    await screen.findByRole('heading', { name: 'Overview' })
+    await screen.findByRole('heading', { name: 'Home' })
     expect(within(navigation).queryByRole('button', { name: 'Admin' })).not.toBeInTheDocument()
     expect(auth.isAdmin).toHaveBeenCalledOnce()
   })
@@ -178,8 +173,8 @@ describe('ledger interface', () => {
   it('opens Monthly Outlook by default and keeps refresh controls out of section headers', async () => {
     const user = userEvent.setup()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
-    const pages = ['Transactions', 'Monthly Outlook', 'P2P', 'Credit Cards', 'SIP', 'Chits', 'Insurance', 'Loans']
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
+    const pages = ['Activity', 'Home', 'Lending', 'Cards', 'Investments', 'Chit', 'Insurance', 'Loans']
     for (const page of pages) {
       await user.click(screen.getByRole('button', { name: page }))
       expect(screen.queryByRole('button', { name: /^Reload/ })).not.toBeInTheDocument()
@@ -192,7 +187,7 @@ describe('ledger interface', () => {
   it('requires a category and defaults it to Other', async () => {
     render(<App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByText('A fresh start for your finances')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     const category = screen.getByRole('combobox', { name: 'Category' })
@@ -208,7 +203,7 @@ describe('ledger interface', () => {
   it('saves a recurring passive-income transaction with an end date', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByText('A fresh start for your finances')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     await user.click(screen.getByRole('button', { name: 'Income' }))
@@ -259,7 +254,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, category: 'Salary', transaction_date: todayLocal() })
     render(<App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
     const category = screen.getByRole('combobox', { name: 'Category' })
     expect(category).toHaveValue('Salary')
@@ -274,7 +269,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, category: 'My custom category', transaction_date: todayLocal() })
     render(<App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await user.click(await screen.findByRole('button', { name: 'Edit Groceries' }))
     expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('My custom category')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -291,7 +286,7 @@ describe('ledger interface', () => {
     firstRender.unmount()
 
     render(<App />)
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByRole('button', { name: 'Edit Groceries' })
     expect(screen.getByText('-\u20b9126.00')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Edit Groceries' }))
@@ -334,7 +329,7 @@ describe('ledger interface', () => {
   it('reports load failures, blocks entry, and supports retry', async () => {
     const list = vi.spyOn(ledgerRepository, 'list').mockRejectedValue(new Error('IndexedDB is unavailable'))
     render(<App />)
-    await userEvent.click(screen.getByRole('button', { name: 'Transactions' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Activity' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('IndexedDB is unavailable')
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeDisabled()
     list.mockResolvedValue([])
@@ -347,7 +342,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, transaction_date: todayLocal() })
     vi.spyOn(ledgerRepository, 'remove').mockRejectedValueOnce(new Error('Device storage error'))
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Activity' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Groceries' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not deleted')
@@ -358,11 +353,11 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, transaction_date: todayLocal() })
     await ledgerRepository.add({ ...exampleInput, description: 'Salary', type: 'income', category: 'Salary', amount_paise: 1000000, transaction_date: todayLocal() })
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByRole('heading', { name: 'Salary' })
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Activity' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Home' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Ledger totals' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Summary month')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeEnabled()
@@ -381,7 +376,7 @@ describe('ledger interface', () => {
     await ledgerRepository.add({ ...exampleInput, description: 'September', transaction_date: '2026-09-01' })
     await ledgerRepository.add({ ...exampleInput, description: 'October', transaction_date: '2026-10-31' })
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByRole('button', { name: 'Edit August' })
     const toggle = screen.getByRole('button', { name: 'Filter transactions' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -425,13 +420,13 @@ describe('ledger interface', () => {
     await ledgerRepository.add(exampleInput)
     render(<App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Transactions' }))
+    await user.click(await screen.findByRole('button', { name: 'Activity' }))
     await screen.findByRole('button', { name: 'Edit Groceries' })
     await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
     await user.selectOptions(screen.getByLabelText('Filter by type'), 'expense')
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
-    await user.click(screen.getByRole('button', { name: 'Transactions' }))
+    await user.click(screen.getByRole('button', { name: 'Home' }))
+    await user.click(screen.getByRole('button', { name: 'Activity' }))
     expect(screen.queryByRole('button', { name: 'Edit Salary' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Filter transactions' }))
     await user.click(screen.getByRole('button', { name: 'Show all' }))
@@ -443,22 +438,22 @@ describe('ledger interface', () => {
   it('resets P2P filters and loan type when navigating back to each section', async () => {
     render(<App />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'P2P' }))
+    await user.click(screen.getByRole('button', { name: 'Lending' }))
     await screen.findByLabelText('Calculate loans as of')
     await user.click(screen.getByRole('button', { name: 'Borrowed' }))
     fireEvent.change(screen.getByLabelText('Calculate loans as of'), { target: { value: '2025-01-01' } })
     expect(screen.queryByRole('button', { name: 'Projections of Lent' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Lent' }))
     await user.click(screen.getByRole('button', { name: 'Projections of Lent' }))
-    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
-    await user.click(screen.getByRole('button', { name: 'P2P' }))
+    await user.click(screen.getByRole('button', { name: 'Home' }))
+    await user.click(screen.getByRole('button', { name: 'Lending' }))
     expect(screen.getByRole('button', { name: 'Lent' })).toHaveAttribute('aria-pressed', 'true')
     expect(await screen.findByRole('button', { name: 'Projections of Lent' })).toHaveAttribute('aria-pressed', 'false')
     expect(await screen.findByLabelText('Calculate loans as of')).toHaveValue(todayLocal())
 
     await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
     await user.click(screen.getByRole('button', { name: /^Personal loan$/ }))
-    await user.click(screen.getByRole('button', { name: 'Monthly Outlook' }))
+    await user.click(screen.getByRole('button', { name: 'Home' }))
     await user.click(within(screen.getByRole('navigation', { name: 'Ledger sections' })).getByRole('button', { name: 'Loans' }))
     expect(screen.getByRole('button', { name: /^Home loan$/ })).toHaveAttribute('aria-pressed', 'true')
   })
