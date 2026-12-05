@@ -18,15 +18,21 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 const root = createRoot(document.getElementById('root')!)
-const localMode = import.meta.env.VITE_AUTH_MODE === 'local'
+export const LOCAL_MODE_OVERRIDE_KEY = 'personal-ledger.auth-mode'
+export const localModeSupported = import.meta.env.VITE_AUTH_MODE === 'local'
+const authModeOverride = window.localStorage.getItem(LOCAL_MODE_OVERRIDE_KEY)
+const localMode = localModeSupported && authModeOverride !== 'cloud'
 
 if (localMode) {
   setLedgerDatabaseName(DATABASE_NAME)
-  root.render(<StrictMode><App /></StrictMode>)
+  root.render(<StrictMode><App localMode={{ enableLogin: () => {
+    window.localStorage.setItem(LOCAL_MODE_OVERRIDE_KEY, 'cloud')
+    window.location.reload()
+  } }} /></StrictMode>)
 } else {
   try {
     const auth = configuredAuth()
-    root.render(<StrictMode><AuthGate auth={auth}>{(account, controls) =>
+    root.render(<StrictMode><AuthGate auth={auth} allowLocalMode={localModeSupported}>{(account, controls) =>
       <App auth={auth} account={account} syncControls={controls} />
     }</AuthGate></StrictMode>)
   } catch (reason) {

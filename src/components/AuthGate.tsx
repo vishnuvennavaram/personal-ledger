@@ -18,6 +18,7 @@ type Access =
 
 interface AuthGateProps {
   auth: LedgerAuth
+  allowLocalMode?: boolean
   children: ReactNode | ((account: Account, controls: AuthGateControls) => ReactNode)
 }
 
@@ -27,7 +28,7 @@ export interface AuthGateControls {
   setAutoSync: (enabled: boolean) => Promise<void>
 }
 
-export function AuthGate({ auth, children }: AuthGateProps) {
+export function AuthGate({ auth, allowLocalMode = false, children }: AuthGateProps) {
   const [access, setAccess] = useState<Access>({ status: 'checking' })
   const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -184,6 +185,11 @@ export function AuthGate({ auth, children }: AuthGateProps) {
     } finally {
       setBusy(false)
     }
+  }
+
+  function useLocalMode() {
+    window.localStorage.removeItem('personal-ledger.auth-mode')
+    window.location.reload()
   }
 
   async function signOut() {
@@ -438,6 +444,9 @@ export function AuthGate({ auth, children }: AuthGateProps) {
           </>}
         {access.status !== 'checking' && <button className="text-button" disabled={busy} onClick={() => void signOut()}>
           {logoutErased ? 'Retry sign out' : 'Sign out / change account'}
+        </button>}
+        {allowLocalMode && <button className="secondary" disabled={busy} onClick={useLocalMode}>
+          Use local mode
         </button>}
         {actionError && <p className="error" role="alert">{actionError}</p>}
         <p className="auth-note">An internet connection is required to verify access when opening the app. Financial records are kept separately for each account. First cloud sync starts automatically after login; sign-out warns before erasing local records.</p>

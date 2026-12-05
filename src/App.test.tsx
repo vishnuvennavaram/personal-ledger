@@ -27,6 +27,16 @@ async function openForm() {
 }
 
 describe('ledger interface', () => {
+  it('shows Enable login mode only for the local-mode app', async () => {
+    const enableLogin = vi.fn()
+    const { rerender } = render(<App />)
+    expect(screen.queryByRole('button', { name: 'Enable login mode' })).not.toBeInTheDocument()
+
+    rerender(<App localMode={{ enableLogin }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Enable login mode' }))
+    expect(enableLogin).toHaveBeenCalledOnce()
+  })
+
   it('orders the sections as requested and labels the ledger Transactions', async () => {
     render(<App />)
     const navigation = await screen.findByRole('navigation', { name: 'Ledger sections' })

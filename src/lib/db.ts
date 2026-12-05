@@ -68,6 +68,7 @@ interface LedgerDatabase extends DBSchema {
 }
 
 export const DATABASE_NAME = 'personal-ledger'
+export const LEDGER_DATABASE_VERSION = 16
 const conflictMessage = 'This transaction changed in another tab. Cancel this edit and reload the ledger before trying again.'
 
 export function createId(): string {
@@ -82,7 +83,7 @@ export function createId(): string {
 
 async function connect(databaseName: string) {
   const resolvedName = databaseName === DATABASE_NAME ? getLedgerDatabaseName() : databaseName
-  const database = await openDB<LedgerDatabase>(resolvedName, 15, {
+  const database = await openDB<LedgerDatabase>(resolvedName, LEDGER_DATABASE_VERSION, {
     async upgrade(database, oldVersion, _newVersion, transaction) {
       if (oldVersion < 15) database.createObjectStore('syncExcluded')
       if (oldVersion < 14) database.createObjectStore('syncControl')

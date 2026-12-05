@@ -1,4 +1,5 @@
 .app-shell { max-width: 1152px; margin: auto; padding: 0 32px; }
+.local-mode-actions { display: flex; justify-content: flex-end; padding-top: 12px; }
 .app-shell > main { padding-bottom: 16px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; }
 .welcome.page-heading { flex-direction: row; align-items: center; }

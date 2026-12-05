@@ -24,9 +24,12 @@ interface AppProps {
   auth?: LedgerAuth
   account?: Account
   syncControls?: AuthGateControls
+  localMode?: {
+    enableLogin: () => void
+  }
 }
 
-function App({ auth, account, syncControls }: AppProps) {
+function App({ auth, account, syncControls, localMode }: AppProps) {
   const [workspace, setWorkspace] = useState<'general' | 'loans' | 'cards' | 'equity' | 'outlook' | 'home' | 'chits' | 'insurance' | 'admin'>('outlook')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [ledgerRevision, setLedgerRevision] = useState(0)
@@ -158,6 +161,9 @@ function App({ auth, account, syncControls }: AppProps) {
   return (
     <div className="app-shell">
       <main>
+        {localMode && <div className="local-mode-actions">
+          <button className="secondary" onClick={localMode.enableLogin}>Enable login mode</button>
+        </div>}
         <dialog ref={exportDialog} className="account-dialog ledger-export-dialog"
           aria-labelledby="ledger-export-title"
           onCancel={(event) => { event.preventDefault(); setExportOpen(false) }}
